@@ -53,9 +53,10 @@ SANDBOX_UTILS = (
 BASH = shutil.which("bash") or "/bin/bash"
 PYTHON3 = shutil.which("python3") or "/usr/bin/python3"
 
-#: The-loop pin, read from the script so the stubs below track a bump.
+#: the-loop's version, read from where the scripts read it, so the stubs track a bump.
+THE_LOOP_MANIFEST = REPO_ROOT / ".the-loop" / "manifest.yaml"
 THE_LOOP_VERSION = re.search(
-    r'^THE_LOOP_VERSION="([^"]+)"', SCRIPT.read_text(), re.MULTILINE
+    r'^theLoopVersion:\s*"?([^"\s]+)"?\s*$', THE_LOOP_MANIFEST.read_text(), re.MULTILINE
 ).group(1)  # type: ignore[union-attr]
 
 
@@ -120,10 +121,17 @@ class Sandbox:
         self.stub("bun", stdout="1.3.14")
         self.install_nvm_stub()
         for name in (
-            "zsh", "wget", "vim", "cc", "make", "git", "yarn", "pnpm", "the-loop",
-            "poetry", "go", "gh", "podman", "shellcheck", "ttyd", "claude", "cursor",
+            "zsh", "wget", "vim", "cc", "make", "git", "the-loop", "poetry", "go",
+            "gh", "podman", "shellcheck", "ttyd", "claude", "codex", "cursor-agent",
         ):  # fmt: skip
             self.stub(name, stdout=f"{name} 1.0.0")
+        # yarn and pnpm count only where corepack links them, not anywhere on PATH.
+        local_bin = self.home / ".local" / "bin"
+        local_bin.mkdir(parents=True, exist_ok=True)
+        for name in ("yarn", "pnpm"):
+            shim = local_bin / name
+            shim.write_text(f'#!/bin/sh\nprintf "%s\\n" "{name} 1.0.0"\n')
+            shim.chmod(0o755)
         (self.home / ".oh-my-zsh").mkdir(exist_ok=True)
 
         # the-loop counts as installed only at the pinned version, read from the uv tool

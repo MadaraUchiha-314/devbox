@@ -7,12 +7,12 @@
 #     node       nvm · node · npm · bun · yarn · pnpm
 #     python     uv · python3 (+ pip) · the-loop · poetry
 #     system     go · gh · podman · shellcheck · ttyd
-#     agents     claude · the-loop (claude plugin) · cursor
+#     agents     claude · the-loop (claude plugin) · codex · cursor
 #
 # and then configures it: ~/.vimrc and ~/.zshrc, a managed PATH/env block in ~/.zshrc,
 # /workspace with the <host>/<org>/<repo> clone layout, claude's temp dir on disk
 # (~/.cache/claude-tmp, not the RAM-backed /tmp), and the startup commands
-# (claude --upgrade, cursor --upgrade, keepalive).
+# (claude --upgrade, cursor-agent update).
 #
 # Same steps, same order, same flags and same ~/.zshrc managed block as the sibling
 # scripts/setup.sh. The difference is where things come from: every tool the official
@@ -50,11 +50,10 @@ set -euo pipefail
 # node deliberately comes from nvm rather than extra/nodejs: nvm is what lets this box
 # hold several Node versions, and a pacman-owned /usr/bin/node would shadow them.
 #
-# the-loop is pinned like in setup.sh (a release can carry a config migration, so an
-# upgrade is a deliberate, reviewed commit kept in step with .the-loop/manifest.yaml).
-# The poetry, claude, cursor and oh-my-zsh installers are not versioned.
+# the-loop's version is not set here: see THE_LOOP_VERSION below. codex comes from its
+# npm package (@openai/codex), as in setup.sh. The poetry, claude, codex, cursor and
+# oh-my-zsh installers are not versioned.
 
-THE_LOOP_VERSION="19.27.0"
 PYTHON_MIN_MINOR=11
 
 POETRY_INSTALLER_URL="https://install.python-poetry.org"
@@ -76,13 +75,13 @@ NVM_SYSTEM_INIT="/usr/share/nvm/init-nvm.sh"
 # Dependency order: nvm provides node, node brings npm (and corepack, for yarn/pnpm); uv
 # installs the-loop; poetry's installer needs python3; the-loop's claude plugin needs
 # claude.
-TOOLS="zsh wget curl vim build-tools oh-my-zsh nvm node npm bun yarn pnpm uv python3 the-loop poetry go gh podman shellcheck ttyd claude the-loop-plugin cursor"
+TOOLS="zsh wget curl vim build-tools oh-my-zsh nvm node npm bun yarn pnpm uv python3 the-loop poetry go gh podman shellcheck ttyd claude the-loop-plugin codex cursor"
 
 # Nice-to-haves: a failed install is reported in the summary and the run goes on, rather
 # than aborting a provision that is otherwise fine.
-OPTIONAL_TOOLS="yarn pnpm the-loop-plugin cursor"
+OPTIONAL_TOOLS="yarn pnpm the-loop-plugin codex cursor"
 
-readonly THE_LOOP_VERSION PYTHON_MIN_MINOR
+readonly PYTHON_MIN_MINOR
 readonly POETRY_INSTALLER_URL CLAUDE_INSTALLER_URL CURSOR_INSTALLER_URL OH_MY_ZSH_INSTALLER_URL
 readonly NVM_SYSTEM_SH NVM_SYSTEM_INIT TOOLS OPTIONAL_TOOLS
 
@@ -98,6 +97,14 @@ readonly NVM_SYSTEM_SH NVM_SYSTEM_INIT TOOLS OPTIONAL_TOOLS
 : "${HOME:?HOME is not set — this script installs into your home directory}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# the-loop's version is set in one place only: theLoopVersion in .the-loop/manifest.yaml,
+# which /the-loop:upgrade-the-loop moves in step with the config it migrates. Empty when
+# this script runs outside the repo; the-loop's latest release is installed then.
+THE_LOOP_MANIFEST="${SCRIPT_DIR}/../.the-loop/manifest.yaml"
+THE_LOOP_VERSION="$(sed -n 's/^theLoopVersion:[[:space:]]*"\{0,1\}\([0-9][0-9A-Za-z.+-]*\)"\{0,1\}[[:space:]]*$/\1/p' \
+    "${THE_LOOP_MANIFEST}" 2>/dev/null | head -n 1 || true)"
+readonly THE_LOOP_MANIFEST THE_LOOP_VERSION
 ZSHRC="${HOME}/.zshrc"
 VIMRC="${HOME}/.vimrc"
 WORKSPACE="${DEVBOX_WORKSPACE:-/workspace}"
@@ -405,8 +412,11 @@ detect_uv() { have uv; }
 detect_bun() { have bun; }
 detect_node() { have node; }
 detect_npm() { have npm; }
-detect_yarn() { have yarn; }
-detect_pnpm() { have pnpm; }
+# yarn and pnpm count only where install_corepack_tool links them: npm-installed
+# corepack also puts yarn/pnpm shims in nvm's bin, which interactive shells see but
+# non-interactive ones (hooks, cron, ssh commands) do not.
+detect_yarn() { [ -x "${HOME}/.local/bin/yarn" ]; }
+detect_pnpm() { [ -x "${HOME}/.local/bin/pnpm" ]; }
 detect_poetry() { have poetry; }
 detect_go() { have go; }
 detect_gh() { have gh; }
@@ -414,7 +424,8 @@ detect_podman() { have podman; }
 detect_shellcheck() { have shellcheck; }
 detect_ttyd() { have ttyd; }
 detect_claude() { have claude; }
-detect_cursor() { have cursor || have cursor-agent; }
+detect_cursor() { have cursor-agent; }
+detect_codex() { have codex; }
 
 # nvm is a shell function, not a binary — it is never on PATH, so look for its script.
 # Two places can hold it: $NVM_DIR for an nvm installed from upstream, and /usr/share/nvm
@@ -472,6 +483,7 @@ detect_python3() {
 # the pin.
 detect_the_loop() {
     have the-loop && have uv || return 1
+    [ -n "${THE_LOOP_VERSION}" ] || return 0
     local receipt
     receipt="$(uv tool dir 2>/dev/null)/the-loopy-one/uv-receipt.toml"
     grep -q "name = \"the-loopy-one\", specifier = \"==${THE_LOOP_VERSION}\"" "${receipt}" 2>/dev/null
@@ -500,7 +512,7 @@ version_node() { node -v 2>/dev/null || printf 'unknown'; }
 version_npm() { npm -v 2>/dev/null || printf 'unknown'; }
 version_yarn() { yarn --version 2>/dev/null || printf 'unknown'; }
 version_pnpm() { pnpm --version 2>/dev/null || printf 'unknown'; }
-version_the_loop() { printf '%s' "${THE_LOOP_VERSION}"; }
+version_the_loop() { version_of the-loop --version; }
 version_the_loop_plugin() { printf 'user scope'; }
 version_poetry() { version_of poetry --version; }
 # Never `go version`: any go command writes telemetry under ~/.config/go, and detection
@@ -519,7 +531,8 @@ version_podman() { version_of podman --version; }
 version_shellcheck() { version_of shellcheck --version; }
 version_ttyd() { version_of ttyd --version; }
 version_claude() { version_of claude --version; }
-version_cursor() { printf 'installed'; }
+version_cursor() { version_of cursor-agent --version; }
+version_codex() { version_of codex --version; }
 
 # `uv --version` prints "uv 0.12.0", and older builds append a commit and date —
 # report just the number, like every other tool.
@@ -626,16 +639,22 @@ install_bun() { pacman_install bun; }
 # yarn & pnpm via corepack. Node bundled corepack up to 24; from 25 on it does not, so
 # on a current LTS it is installed once with npm and linked into ~/.local/bin, next to
 # the node symlinks, so later shells and --only runs find it.
-ensure_corepack() {
-    have corepack && return 0
-    have npm || die "cannot install corepack: npm is not available"
-    log "corepack is not bundled with this node — installing it with npm"
-    npm install -g corepack
+# npm_install_global <package> <bin> — npm's global bin is nvm's, which only interactive
+# zsh puts on PATH, so <bin> is linked into ~/.local/bin, next to the node symlinks.
+npm_install_global() {
+    have npm || die "cannot install $1: npm is not available"
+    npm install -g "$1"
     local prefix
     prefix="$(npm prefix -g)" || die "cannot find npm's global prefix"
-    [ -x "${prefix}/bin/corepack" ] || die "npm installed corepack, but ${prefix}/bin/corepack is not there"
+    [ -x "${prefix}/bin/$2" ] || die "npm installed $1, but ${prefix}/bin/$2 is not there"
     mkdir -p "${HOME}/.local/bin"
-    ln -sfn "${prefix}/bin/corepack" "${HOME}/.local/bin/corepack"
+    ln -sfn "${prefix}/bin/$2" "${HOME}/.local/bin/$2"
+}
+
+ensure_corepack() {
+    have corepack && return 0
+    log "corepack is not bundled with this node — installing it with npm"
+    npm_install_global corepack corepack
 }
 
 install_corepack_tool() {
@@ -657,7 +676,13 @@ install_python3() { pacman_install python python-pip; }
 # which on Arch is any `pacman -Syu` that moves python).
 install_the_loop() {
     detect_uv || die "cannot install the-loop: uv is not available (it is the-loop's installer)"
-    uv tool install "the-loopy-one==${THE_LOOP_VERSION}" --reinstall
+    local spec="the-loopy-one"
+    if [ -n "${THE_LOOP_VERSION}" ]; then
+        spec="${spec}==${THE_LOOP_VERSION}"
+    else
+        warn "no theLoopVersion in ${THE_LOOP_MANIFEST}; installing the latest the-loop"
+    fi
+    uv tool install "${spec}" --reinstall
 }
 
 install_poetry() {
@@ -687,6 +712,9 @@ install_the_loop_plugin() {
     claude plugin marketplace add MadaraUchiha-314/the-loop >/dev/null 2>&1 || true
     claude plugin install the-loop@the-loop --scope user
 }
+
+# OpenAI's Codex CLI, from its official npm package.
+install_codex() { npm_install_global @openai/codex codex; }
 
 install_cursor() { fetch_and_run "${CURSOR_INSTALLER_URL}"; }
 
@@ -837,16 +865,8 @@ run_startup_commands() {
     if have claude; then
         if claude --upgrade >/dev/null 2>&1; then ok "claude --upgrade"; else warn "claude --upgrade failed"; fi
     fi
-    if have cursor; then
-        if cursor --upgrade >/dev/null 2>&1; then ok "cursor --upgrade"; else warn "cursor --upgrade failed"; fi
-    fi
-    local keepalive="${SCRIPT_DIR}/start-keepalive.sh"
-    if [ ! -x "${keepalive}" ]; then
-        warn "${keepalive} not found; skipping keepalive"
-    elif "${keepalive}"; then
-        ok "keepalive"
-    else
-        warn "keepalive failed to start"
+    if have cursor-agent; then
+        if cursor-agent update >/dev/null 2>&1; then ok "cursor-agent update"; else warn "cursor-agent update failed"; fi
     fi
 }
 

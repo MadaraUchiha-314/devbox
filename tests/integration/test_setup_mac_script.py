@@ -26,6 +26,7 @@ FORMULAE = {
     "podman": "podman",
     "shellcheck": "shellcheck",
     "ttyd": "ttyd",
+    "codex": "--cask codex",
 }
 
 

@@ -7,20 +7,19 @@
 #     node       nvm · node · npm · bun · yarn · pnpm
 #     python     uv · python3 (+ pip, venv) · the-loop · poetry
 #     system     go · gh · podman · shellcheck · ttyd
-#     agents     claude · the-loop (claude plugin) · cursor
+#     agents     claude · the-loop (claude plugin) · codex · cursor
 #
 # and then configures it: ~/.vimrc and ~/.zshrc, a managed PATH/env block in ~/.zshrc,
 # ~/workspace with the <host>/<org>/<repo> clone layout, claude's temp dir
-# (~/.cache/claude-tmp), and the startup commands (claude --upgrade, cursor --upgrade,
-# keepalive).
+# (~/.cache/claude-tmp), and the startup commands (claude --upgrade, cursor-agent update).
 #
 # Same steps, same order, same flags and same ~/.zshrc managed block as the sibling
 # scripts/setup.sh. The difference is where things come from: every tool Homebrew
-# carries is installed with `brew install` — one source of truth for what is on the box,
-# one `brew upgrade` to move it forward. Homebrew itself is installed first if this Mac
-# has none. Only what Homebrew does not carry well (oh-my-zsh, nvm, poetry, claude,
-# cursor, the-loop, and node via nvm) comes from its vendor; yarn and pnpm come from
-# corepack, as in setup.sh, because Homebrew's yarn is the old Yarn 1.
+# carries is installed with `brew install` (codex as a cask) — one source of truth for
+# what is on the box, one `brew upgrade` to move it forward. Homebrew itself is installed
+# first if this Mac has none. Only what Homebrew does not carry well (oh-my-zsh, nvm,
+# poetry, claude, cursor, the-loop, and node via nvm) comes from its vendor; yarn and
+# pnpm come from corepack, as in setup.sh, because Homebrew's yarn is the old Yarn 1.
 #
 #     scripts/setup-mac.sh --dry-run     # show the plan, change nothing
 #     scripts/setup-mac.sh               # provision
@@ -48,20 +47,19 @@ set -euo pipefail
 #   wget, vim, uv, go, gh, podman, shellcheck, ttyd    homebrew/core, same name
 #   python3                                            homebrew/core `python`
 #   bun                                                the oven-sh/bun tap (bun's own)
+#   codex                                              homebrew/cask `codex`
 #
 # zsh and curl ship with macOS and are not replaced. nvm is not taken from Homebrew: nvm
 # upstream does not support that install, so it comes from its pinned installer.
 #
 #   nvm       https://github.com/nvm-sh/nvm/releases
-#   the-loop  https://pypi.org/project/the-loopy-one/ — pinned like in setup.sh (a
-#             release can carry a config migration, so an upgrade is a deliberate,
-#             reviewed commit kept in step with .the-loop/manifest.yaml).
+#
+# the-loop's version is not set here: see THE_LOOP_VERSION below.
 #
 # The Homebrew, poetry, claude, cursor and oh-my-zsh installers are not versioned. node is
 # deliberately unpinned (--lts).
 
 NVM_TAG="v0.40.6"
-THE_LOOP_VERSION="19.27.0"
 PYTHON_MIN_MINOR=11
 
 NVM_INSTALLER_URL="https://raw.githubusercontent.com/nvm-sh/nvm/${NVM_TAG}/install.sh"
@@ -74,13 +72,13 @@ OH_MY_ZSH_INSTALLER_URL="https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/maste
 # Dependency order: nvm provides node, node brings npm; uv
 # installs the-loop; poetry's installer needs python3; the-loop's claude plugin needs
 # claude.
-TOOLS="zsh wget curl vim build-tools oh-my-zsh nvm node npm bun yarn pnpm uv python3 the-loop poetry go gh podman shellcheck ttyd claude the-loop-plugin cursor"
+TOOLS="zsh wget curl vim build-tools oh-my-zsh nvm node npm bun yarn pnpm uv python3 the-loop poetry go gh podman shellcheck ttyd claude the-loop-plugin codex cursor"
 
 # Nice-to-haves: a failed install is reported in the summary and the run goes on, rather
 # than aborting a provision that is otherwise fine.
-OPTIONAL_TOOLS="yarn pnpm the-loop-plugin cursor"
+OPTIONAL_TOOLS="yarn pnpm the-loop-plugin codex cursor"
 
-readonly NVM_TAG THE_LOOP_VERSION PYTHON_MIN_MINOR
+readonly NVM_TAG PYTHON_MIN_MINOR
 readonly NVM_INSTALLER_URL HOMEBREW_INSTALLER_URL POETRY_INSTALLER_URL
 readonly CLAUDE_INSTALLER_URL CURSOR_INSTALLER_URL OH_MY_ZSH_INSTALLER_URL
 readonly TOOLS OPTIONAL_TOOLS
@@ -95,6 +93,14 @@ readonly TOOLS OPTIONAL_TOOLS
 : "${HOME:?HOME is not set — this script installs into your home directory}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# the-loop's version is set in one place only: theLoopVersion in .the-loop/manifest.yaml,
+# which /the-loop:upgrade-the-loop moves in step with the config it migrates. Empty when
+# this script runs outside the repo; the-loop's latest release is installed then.
+THE_LOOP_MANIFEST="${SCRIPT_DIR}/../.the-loop/manifest.yaml"
+THE_LOOP_VERSION="$(sed -n 's/^theLoopVersion:[[:space:]]*"\{0,1\}\([0-9][0-9A-Za-z.+-]*\)"\{0,1\}[[:space:]]*$/\1/p' \
+    "${THE_LOOP_MANIFEST}" 2>/dev/null | head -n 1 || true)"
+readonly THE_LOOP_MANIFEST THE_LOOP_VERSION
 ZSHRC="${HOME}/.zshrc"
 VIMRC="${HOME}/.vimrc"
 # Not /workspace: the macOS root filesystem is read-only.
@@ -395,8 +401,11 @@ detect_uv() { have uv; }
 detect_bun() { have bun; }
 detect_node() { have node; }
 detect_npm() { have npm; }
-detect_yarn() { have yarn; }
-detect_pnpm() { have pnpm; }
+# yarn and pnpm count only where install_corepack_tool links them: npm-installed
+# corepack also puts yarn/pnpm shims in nvm's bin, which interactive shells see but
+# non-interactive ones (hooks, cron, ssh commands) do not.
+detect_yarn() { [ -x "${HOME}/.local/bin/yarn" ]; }
+detect_pnpm() { [ -x "${HOME}/.local/bin/pnpm" ]; }
 detect_poetry() { have poetry; }
 detect_go() { have go; }
 detect_gh() { have gh; }
@@ -404,7 +413,8 @@ detect_podman() { have podman; }
 detect_shellcheck() { have shellcheck; }
 detect_ttyd() { have ttyd; }
 detect_claude() { have claude; }
-detect_cursor() { have cursor || have cursor-agent; }
+detect_cursor() { have cursor-agent; }
+detect_codex() { have codex; }
 
 # nvm is a shell function, not a binary — it is never on PATH, so look for its script.
 detect_nvm() { [ -s "${NVM_DIR}/nvm.sh" ]; }
@@ -435,6 +445,7 @@ detect_python3() {
 # the pin.
 detect_the_loop() {
     have the-loop && have uv || return 1
+    [ -n "${THE_LOOP_VERSION}" ] || return 0
     local receipt
     receipt="$(uv tool dir 2>/dev/null)/the-loopy-one/uv-receipt.toml"
     grep -q "name = \"the-loopy-one\", specifier = \"==${THE_LOOP_VERSION}\"" "${receipt}" 2>/dev/null
@@ -463,7 +474,7 @@ version_node() { node -v 2>/dev/null || printf 'unknown'; }
 version_npm() { npm -v 2>/dev/null || printf 'unknown'; }
 version_yarn() { yarn --version 2>/dev/null || printf 'unknown'; }
 version_pnpm() { pnpm --version 2>/dev/null || printf 'unknown'; }
-version_the_loop() { printf '%s' "${THE_LOOP_VERSION}"; }
+version_the_loop() { version_of the-loop --version; }
 version_the_loop_plugin() { printf 'user scope'; }
 version_poetry() { version_of poetry --version; }
 # Never `go version`: any go command writes telemetry under ~/.config/go, and detection
@@ -480,7 +491,8 @@ version_podman() { version_of podman --version; }
 version_shellcheck() { version_of shellcheck --version; }
 version_ttyd() { version_of ttyd --version; }
 version_claude() { version_of claude --version; }
-version_cursor() { printf 'installed'; }
+version_cursor() { version_of cursor-agent --version; }
+version_codex() { version_of codex --version; }
 
 # `uv --version` prints "uv 0.12.0", and older builds append a commit and date —
 # report just the number, like every other tool.
@@ -615,7 +627,13 @@ install_python3() { brew_install python; }
 # --reinstall self-heals an orphaned venv (e.g. after a `brew upgrade` that moves python).
 install_the_loop() {
     detect_uv || die "cannot install the-loop: uv is not available (it is the-loop's installer)"
-    uv tool install "the-loopy-one==${THE_LOOP_VERSION}" --reinstall
+    local spec="the-loopy-one"
+    if [ -n "${THE_LOOP_VERSION}" ]; then
+        spec="${spec}==${THE_LOOP_VERSION}"
+    else
+        warn "no theLoopVersion in ${THE_LOOP_MANIFEST}; installing the latest the-loop"
+    fi
+    uv tool install "${spec}" --reinstall
 }
 
 install_poetry() {
@@ -647,6 +665,9 @@ install_the_loop_plugin() {
     claude plugin marketplace add MadaraUchiha-314/the-loop >/dev/null 2>&1 || true
     claude plugin install the-loop@the-loop --scope user
 }
+
+# OpenAI's Codex CLI. Homebrew ships it as a cask (a prebuilt binary), not a formula.
+install_codex() { brew_install --cask codex; }
 
 install_cursor() { fetch_and_run "${CURSOR_INSTALLER_URL}"; }
 
@@ -799,16 +820,8 @@ run_startup_commands() {
     if have claude; then
         if claude --upgrade >/dev/null 2>&1; then ok "claude --upgrade"; else warn "claude --upgrade failed"; fi
     fi
-    if have cursor; then
-        if cursor --upgrade >/dev/null 2>&1; then ok "cursor --upgrade"; else warn "cursor --upgrade failed"; fi
-    fi
-    local keepalive="${SCRIPT_DIR}/start-keepalive.sh"
-    if [ ! -x "${keepalive}" ]; then
-        warn "${keepalive} not found; skipping keepalive"
-    elif "${keepalive}"; then
-        ok "keepalive"
-    else
-        warn "keepalive failed to start"
+    if have cursor-agent; then
+        if cursor-agent update >/dev/null 2>&1; then ok "cursor-agent update"; else warn "cursor-agent update failed"; fi
     fi
 }
 
