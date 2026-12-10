@@ -99,6 +99,11 @@ def arch(sandbox: Sandbox) -> Sandbox:
     installing nothing — which is also the shape of the "installer lied" failure path.
     """
     (sandbox.root / "os-release").write_text("ID=omarchy\nID_LIKE=arch\n")
+    # An x86-64 Linux kernel, whatever the host is: a Mac reports Darwin/arm64, which
+    # the script rightly refuses.
+    sandbox.script_stub(
+        "uname", '#!/bin/sh\ncase "$1" in -m) echo x86_64 ;; *) echo Linux ;; esac\n'
+    )
     sandbox.script_stub("sudo", '#!/bin/sh\nexec "$@"\n')
     sandbox.stub("pacman")
     return sandbox

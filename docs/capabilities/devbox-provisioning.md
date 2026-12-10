@@ -7,27 +7,29 @@
 Two scripts clone the owner's laptop setup onto a machine — a remote cloud workspace or
 a fresh laptop — in one command. They install the toolchain:
 
-| Group  | Tools                                       |
-|--------|---------------------------------------------|
-| shell  | zsh, oh-my-zsh, wget, curl, build tools     |
-| node   | nvm, node, npm, bun, yarn, pnpm             |
-| python | uv, python3 (+ pip), the-loop (CLI), poetry |
-| system | go, gh, podman, shellcheck, ttyd            |
-| agents | claude, the-loop (claude plugin), cursor    |
+| Group  | Tools                                           |
+|--------|-------------------------------------------------|
+| shell  | zsh, oh-my-zsh, wget, curl, build tools         |
+| node   | nvm, node, npm, bun, yarn, pnpm                 |
+| python | uv, python3 (+ pip), the-loop (CLI), poetry     |
+| system | go, gh, podman, shellcheck, ttyd                |
+| agents | claude, the-loop (claude plugin), codex, cursor |
 
 and then configure the box: `~/.vimrc`, `~/.zshrc` with a managed PATH/env block, zsh as
 the login shell, `/workspace` with the `<host>/<org>/<repo>` clone layout (`clone_repo`),
-and the startup commands (`claude --upgrade`, `cursor --upgrade`, keepalive).
+and the startup commands (`claude --upgrade`, `cursor-agent update`).
 
-| Script                  | For                      | System packages from | Vendor installers for                                                    |
-|-------------------------|--------------------------|----------------------|--------------------------------------------------------------------------|
-| `scripts/setup.sh`      | Debian/Ubuntu, macOS     | apt / Homebrew       | nvm, bun, uv, go, gh (apt repo), ttyd, oh-my-zsh, poetry, claude, cursor |
-| `scripts/setup-arch.sh` | Arch and its derivatives | pacman               | oh-my-zsh, poetry, claude, cursor                                        |
-| `scripts/setup-mac.sh`  | macOS                    | Homebrew             | Homebrew itself, nvm, oh-my-zsh, poetry, claude, cursor                  |
+| Script                  | For                      | System packages from | Vendor installers for                                                           |
+|-------------------------|--------------------------|----------------------|---------------------------------------------------------------------------------|
+| `scripts/setup.sh`      | Debian/Ubuntu, macOS     | apt / Homebrew       | nvm, bun, uv, go, gh (apt repo), ttyd, oh-my-zsh, poetry, claude, codex, cursor |
+| `scripts/setup-arch.sh` | Arch and its derivatives | pacman               | oh-my-zsh, poetry, claude, codex, cursor                                        |
+| `scripts/setup-mac.sh`  | macOS                    | Homebrew             | Homebrew itself, nvm, oh-my-zsh, poetry, claude, cursor                         |
 
 On macOS, `setup-mac.sh` is the script to use. `setup.sh` also runs there, but takes
 only system packages from an existing Homebrew. All three install yarn and pnpm with
-corepack, so every box gets the same major versions.
+corepack, so every box gets the same major versions, and count them as installed only
+once they are linked into `~/.local/bin`. codex comes from npm (`@openai/codex`) on
+Linux and from the Homebrew cask on macOS.
 
 They share a user interface, a tool registry (`TOOLS`, in the same order), the same
 `main`, the same `~/.zshrc` markers and a summary table; they differ only in where a tool
@@ -55,7 +57,7 @@ is the one introduced in issue-2.
 - WHEN invoked with an unrecognised flag or `--only` value THEN the system SHALL print
   usage to stderr and exit `2` without installing anything.
 - WHEN a required tool is missing after its installer reported success THEN the system
-  SHALL exit non-zero naming that tool. yarn, pnpm, the-loop plugin and cursor are
+  SHALL exit non-zero naming that tool. yarn, pnpm, the-loop plugin, codex and cursor are
   optional: a failure is reported in the summary and the run continues.
 - WHEN nothing was installed THEN the system SHALL say the box is already provisioned
   rather than asking the operator to open a new shell.
@@ -63,8 +65,11 @@ is the one introduced in issue-2.
   line it needs inside one marked block in `~/.zshrc` that a re-run replaces, never
   duplicates. Lines outside the markers are never touched; no other profile is written.
 - On a full run (not `--only`, not `--dry-run`) the system SHALL set zsh as the login
-  shell, create `/workspace` (pre-trusting it for Claude Code when
-  `scripts/seed-claude-trust.py` exists), and run the startup commands.
+  shell, create `/workspace`, pre-answer Claude Code's startup dialogs with
+  `scripts/seed-claude-trust.py` (workspace trust in `~/.claude.json`, bypass-permissions
+  acceptance in `~/.claude/settings.json`), create an empty, owner-only
+  `~/.the-loop/the-loop.env` when it does not exist (an existing one is never touched),
+  and run the startup commands.
 - On a full run the system SHALL set `env.CLAUDE_CODE_TMPDIR` in
   `~/.claude/settings.json` to `~/.cache/claude-tmp` and create it, so Claude Code's
   session scratchpads live on disk instead of the RAM-backed `/tmp` tmpfs and its
@@ -117,8 +122,10 @@ is the one introduced in issue-2.
 ### Pinned versions
 
 pacman packages are not pinned: the repositories decide the version and `pacman -Syu`
-moves it forward. The pins below are `setup.sh`'s, except `THE_LOOP_VERSION`, which both
-scripts share and which tracks `.the-loop/manifest.yaml`.
+moves it forward. The pins below are `setup.sh`'s. the-loop has no pin in any script:
+every script reads `theLoopVersion` from `.the-loop/manifest.yaml`, the one place that
+version is set, and moves a box on another version to it. Outside the repo, with no
+manifest, the latest the-loop is installed.
 
 | Constant           | Value         | Notes                                                            |
 |--------------------|---------------|------------------------------------------------------------------|
@@ -127,11 +134,11 @@ scripts share and which tracks `.the-loop/manifest.yaml`.
 | `BUN_VERSION`      | `bun-v1.3.14` | pins the bun installed; `bun.sh/install` is not itself versioned |
 | `GO_VERSION`       | `1.22.5`      | go.dev release tarball                                           |
 | `TTYD_VERSION`     | `1.7.7`       | GitHub release binary                                            |
-| `THE_LOOP_VERSION` | `19.27.0`     | `the-loopy-one` on PyPI; a bump can carry a config migration     |
 | `PYTHON_VERSION`   | `3.13`        | uv fallback only; pinned minor, patch floats                     |
 | node               | —             | deliberately unpinned (`nvm install --lts`)                      |
 
-The oh-my-zsh, poetry, claude and cursor installers are not versioned. Bump a pin by
+The oh-my-zsh, poetry, claude and cursor installers, and codex's npm package, are not
+versioned. Bump a pin by
 editing the block at the top of the script; the tests assert the constants stay
 version-shaped and the URLs stay HTTPS on an approved vendor host.
 

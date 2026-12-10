@@ -114,8 +114,8 @@ def test_installer_urls_are_version_pinned(script_source: str) -> None:
     Scenario: A compromised "latest" cannot silently change what executes
         Given the script source
         When the pin constants are read
-        Then nvm, uv, go, ttyd and the-loop are pinned to an exact version and bun pins
-            the version it installs
+        Then nvm, uv, go and ttyd are pinned to an exact version and bun pins the
+            version it installs (the-loop's version lives in .the-loop/manifest.yaml)
     """
     assert re.search(r'^NVM_TAG="v\d+\.\d+\.\d+"$', script_source, re.MULTILINE), (
         "NVM_TAG unpinned"
@@ -126,7 +126,7 @@ def test_installer_urls_are_version_pinned(script_source: str) -> None:
     assert re.search(
         r'^BUN_VERSION="bun-v\d+\.\d+\.\d+"$', script_source, re.MULTILINE
     ), "BUN_VERSION unpinned"
-    for pin in ("GO_VERSION", "TTYD_VERSION", "THE_LOOP_VERSION"):
+    for pin in ("GO_VERSION", "TTYD_VERSION"):
         assert re.search(rf'^{pin}="\d+\.\d+\.\d+"$', script_source, re.MULTILINE), (
             f"{pin} unpinned"
         )
@@ -136,7 +136,6 @@ def test_installer_urls_are_version_pinned(script_source: str) -> None:
         "UV_VERSION",
         "GO_VERSION",
         "TTYD_VERSION",
-        "THE_LOOP_VERSION",
     ):
         assert script_source.count("${" + pin + "}") >= 1, f"{pin} is never used"
 

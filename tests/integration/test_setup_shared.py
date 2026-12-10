@@ -18,7 +18,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from conftest import BASH, REPO_ROOT, Sandbox
+from conftest import BASH, REPO_ROOT, THE_LOOP_VERSION, Sandbox
 
 SETUP = REPO_ROOT / "scripts" / "setup.sh"
 SETUP_ARCH = REPO_ROOT / "scripts" / "setup-arch.sh"
@@ -185,7 +185,9 @@ def test_full_run_points_claude_temp_dir_at_disk(
     """
     sandbox.stub_all_tools()
     settings = sandbox.home / ".claude" / "settings.json"
-    settings.write_text(json.dumps({"theme": "dark", "env": {"FOO": "1"}}))
+    # Already accepted, so the trust seeder (a separate step) leaves the file alone.
+    accepted = {"skipDangerousModePermissionPrompt": True}
+    settings.write_text(json.dumps({"theme": "dark", "env": {"FOO": "1"}, **accepted}))
 
     result = run(sandbox, script)
     assert result.returncode == 0, result.stderr
@@ -194,6 +196,7 @@ def test_full_run_points_claude_temp_dir_at_disk(
     assert json.loads(settings.read_text()) == {
         "theme": "dark",
         "env": {"FOO": "1", "CLAUDE_CODE_TMPDIR": str(tmpdir)},
+        **accepted,
     }
     assert tmpdir.is_dir()
 
@@ -209,7 +212,12 @@ def test_operator_claude_temp_dir_is_kept(sandbox: Sandbox, script: Path) -> Non
     sandbox.stub_all_tools()
     mine = sandbox.root / "scratch"
     settings = sandbox.home / ".claude" / "settings.json"
-    original = json.dumps({"env": {"CLAUDE_CODE_TMPDIR": str(mine)}})
+    original = json.dumps(
+        {
+            "env": {"CLAUDE_CODE_TMPDIR": str(mine)},
+            "skipDangerousModePermissionPrompt": True,  # the trust seeder's key
+        }
+    )
     settings.write_text(original)
 
     result = run(sandbox, script)
@@ -217,6 +225,42 @@ def test_operator_claude_temp_dir_is_kept(sandbox: Sandbox, script: Path) -> Non
     assert settings.read_text() == original
     assert mine.is_dir()
     assert not (sandbox.home / ".cache" / "claude-tmp").exists()
+
+
+@by_script
+def test_full_run_creates_an_empty_private_the_loop_env(
+    sandbox: Sandbox, script: Path
+) -> None:
+    """
+    Scenario: the-loop's env file exists after a full run
+        Given a provisioned machine with no ~/.the-loop
+        When the script is run
+        Then ~/.the-loop/the-loop.env exists, empty and readable by its owner only
+    """
+    sandbox.stub_all_tools()
+    result = run(sandbox, script)
+    assert result.returncode == 0, result.stderr
+    env_file = sandbox.home / ".the-loop" / "the-loop.env"
+    assert env_file.read_text() == ""
+    assert env_file.stat().st_mode & 0o077 == 0
+    assert env_file.parent.stat().st_mode & 0o077 == 0
+
+
+@by_script
+def test_existing_the_loop_env_is_kept(sandbox: Sandbox, script: Path) -> None:
+    """
+    Scenario: A re-run never empties the operator's secrets
+        Given ~/.the-loop/the-loop.env already holds a token
+        When the script is run
+        Then the file is unchanged
+    """
+    sandbox.stub_all_tools()
+    env_file = sandbox.home / ".the-loop" / "the-loop.env"
+    env_file.parent.mkdir()
+    env_file.write_text("GH_TOKEN=secret\n")
+    result = run(sandbox, script)
+    assert result.returncode == 0, result.stderr
+    assert env_file.read_text() == "GH_TOKEN=secret\n"
 
 
 @by_script
@@ -278,6 +322,117 @@ def test_corepack_is_installed_when_node_no_longer_bundles_it(
     enable = f"enable --install-directory {sandbox.home / '.local' / 'bin'} {tool}"
     assert enable in corepack_log.read_text().splitlines()
     assert f"{tool} " in result.stdout and "installed" in result.stdout
+    assert "failed (optional)" not in result.stdout
+
+
+@by_script
+@pytest.mark.parametrize("tool", ("yarn", "pnpm"))
+def test_a_corepack_shim_on_path_does_not_count_as_installed(
+    sandbox: Sandbox, script: Path, tool: str
+) -> None:
+    """
+    Scenario: npm-installed corepack leaves yarn/pnpm shims in nvm's bin
+        Given <tool> on PATH, but not linked into ~/.local/bin
+        When the script is dry-run with --only <tool>
+        Then it plans to install <tool>, so non-interactive shells get it too
+    """
+    sandbox.stub(tool, stdout="1.0.0")
+    result = run(sandbox, script, "--dry-run", "--only", tool)
+    assert result.returncode == 0, result.stderr
+    assert f"{tool}: not found — would install" in result.stdout
+
+
+@by_script
+def test_the_loop_version_comes_only_from_the_manifest(script: Path) -> None:
+    """
+    Scenario: .the-loop/manifest.yaml is the one place the-loop's version is set
+        Given the script source
+        Then it names no the-loop version of its own
+        And it reads theLoopVersion from .the-loop/manifest.yaml
+    """
+    source_text = script.read_text()
+    assert THE_LOOP_VERSION not in source_text
+    assert not re.search(r'(?m)^THE_LOOP_VERSION="[0-9]', source_text)
+    assert "/.the-loop/manifest.yaml" in source_text
+    assert "theLoopVersion" in source_text
+
+
+@by_script
+def test_the_loop_at_another_version_is_reinstalled(
+    sandbox: Sandbox, script: Path
+) -> None:
+    """
+    Scenario: A box on an older the-loop is moved to the manifest's version
+        Given the-loop installed at a version other than the manifest's
+        When the script is dry-run with --only the-loop
+        Then it plans to install the-loop
+    """
+    sandbox.stub_all_tools()
+    receipt = sandbox.root / "uv-tools" / "the-loopy-one" / "uv-receipt.toml"
+    receipt.write_text(
+        'requirements = [{ name = "the-loopy-one", specifier = "==0.0.1" }]\n'
+    )
+    result = run(sandbox, script, "--dry-run", "--only", "the-loop")
+    assert result.returncode == 0, result.stderr
+    assert "the-loop: not found — would install" in result.stdout
+
+
+@by_script
+def test_full_run_seeds_claude_trust_and_upgrades_the_agents(
+    sandbox: Sandbox, script: Path
+) -> None:
+    """
+    Scenario: A full run pre-answers claude's dialogs and updates the agent CLIs
+        Given a provisioned machine
+        When the script is run
+        Then ~/.claude.json trusts the workspace and bypass-permissions is accepted
+        And cursor-agent is updated, and no keepalive is looked for
+    """
+    sandbox.stub_all_tools()
+    cursor_log = sandbox.root / "cursor-agent.log"
+    sandbox.script_stub(
+        "cursor-agent", f'#!/bin/sh\nprintf "%s\\n" "$*" >> {cursor_log}\n'
+    )
+
+    result = run(sandbox, script)
+
+    assert result.returncode == 0, result.stderr
+    workspace = str(sandbox.root / "workspace")
+    config = json.loads((sandbox.home / ".claude.json").read_text())
+    assert config["projects"][workspace]["hasTrustDialogAccepted"] is True
+    settings = json.loads((sandbox.home / ".claude" / "settings.json").read_text())
+    assert settings["skipDangerousModePermissionPrompt"] is True
+    assert "update" in cursor_log.read_text().splitlines()
+    assert "keepalive" not in result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("script", (SETUP, SETUP_ARCH), ids=lambda p: p.name)
+def test_codex_is_installed_from_npm_and_linked(sandbox: Sandbox, script: Path) -> None:
+    """
+    Scenario: On Linux, codex comes from its npm package
+        Given node and npm, but no codex
+        When the script is run with --only codex
+        Then npm installs @openai/codex and codex is linked into ~/.local/bin
+    """
+    npm_log = sandbox.root / "npm.log"
+    prefix = sandbox.root / "npm-global"
+    chmod = shutil.which("chmod")  # resolved outside the sandbox, which has none
+    sandbox.script_stub(
+        "npm",
+        "#!/bin/sh\n"
+        f'printf "%s\\n" "$*" >> {npm_log}\n'
+        f'if [ "$1" = prefix ]; then echo {prefix}; exit 0; fi\n'
+        f"mkdir -p {prefix}/bin\n"
+        f"printf '#!/bin/sh\\n' > {prefix}/bin/codex\n"
+        f"{chmod} +x {prefix}/bin/codex\n",
+    )
+
+    result = run(sandbox, script, "--only", "codex")
+
+    assert result.returncode == 0, result.stderr
+    assert "install -g @openai/codex" in npm_log.read_text().splitlines()
+    linked = sandbox.home / ".local" / "bin" / "codex"
+    assert linked.resolve() == (prefix / "bin" / "codex").resolve()
     assert "failed (optional)" not in result.stdout
 
 
