@@ -111,6 +111,7 @@ VIMRC="${HOME}/.vimrc"
 WORKSPACE="${DEVBOX_WORKSPACE:-/workspace}"
 CLAUDE_SETTINGS="${HOME}/.claude/settings.json"
 CLAUDE_TMPDIR="${HOME}/.cache/claude-tmp"
+THE_LOOP_ENV="${HOME}/.the-loop/the-loop.env"
 # Overridable for one reason only: the test suite must not find the host's own go.
 GO_ROOT="${DEVBOX_GO_ROOT:-/usr/local/go}"
 
@@ -792,6 +793,19 @@ setup_workspace() {
     fi
 }
 
+# the-loop's CLI loads ~/.the-loop/the-loop.env (its credentials) on every run and
+# complains when the file is missing. It is created empty and private (umask 077: it
+# will hold tokens); an existing file is never touched, so a re-run keeps its secrets.
+create_the_loop_env() {
+    if [ -e "${THE_LOOP_ENV}" ]; then
+        ok "${THE_LOOP_ENV} exists"
+    elif (umask 077 && mkdir -p "$(dirname "${THE_LOOP_ENV}")" && touch "${THE_LOOP_ENV}"); then
+        ok "created ${THE_LOOP_ENV}"
+    else
+        warn "could not create ${THE_LOOP_ENV}"
+    fi
+}
+
 # Claude Code keeps per-session scratchpads (often hundreds of MB of node_modules) under
 # its temp dir, /tmp by default. Where /tmp is a RAM-backed tmpfs with a per-user quota
 # (systemd's default), a few long sessions fill it and every later write fails with
@@ -941,7 +955,7 @@ provision() {
 
 configure() {
     if [ "${DRY_RUN}" -eq 1 ]; then
-        log "would write ~/.vimrc, ~/.zshrc and its managed block, set the login shell, create ${WORKSPACE}, point claude's temp dir at ${CLAUDE_TMPDIR} and run the startup commands"
+        log "would write ~/.vimrc, ~/.zshrc and its managed block, set the login shell, create ${WORKSPACE}, point claude's temp dir at ${CLAUDE_TMPDIR}, create ${THE_LOOP_ENV} and run the startup commands"
         return 0
     fi
     write_zshrc_block
@@ -950,6 +964,7 @@ configure() {
         set_login_shell
         setup_workspace
         configure_claude_tmpdir
+        create_the_loop_env
         run_startup_commands
     fi
 }

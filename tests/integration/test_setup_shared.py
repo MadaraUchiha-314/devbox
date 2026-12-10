@@ -228,6 +228,42 @@ def test_operator_claude_temp_dir_is_kept(sandbox: Sandbox, script: Path) -> Non
 
 
 @by_script
+def test_full_run_creates_an_empty_private_the_loop_env(
+    sandbox: Sandbox, script: Path
+) -> None:
+    """
+    Scenario: the-loop's env file exists after a full run
+        Given a provisioned machine with no ~/.the-loop
+        When the script is run
+        Then ~/.the-loop/the-loop.env exists, empty and readable by its owner only
+    """
+    sandbox.stub_all_tools()
+    result = run(sandbox, script)
+    assert result.returncode == 0, result.stderr
+    env_file = sandbox.home / ".the-loop" / "the-loop.env"
+    assert env_file.read_text() == ""
+    assert env_file.stat().st_mode & 0o077 == 0
+    assert env_file.parent.stat().st_mode & 0o077 == 0
+
+
+@by_script
+def test_existing_the_loop_env_is_kept(sandbox: Sandbox, script: Path) -> None:
+    """
+    Scenario: A re-run never empties the operator's secrets
+        Given ~/.the-loop/the-loop.env already holds a token
+        When the script is run
+        Then the file is unchanged
+    """
+    sandbox.stub_all_tools()
+    env_file = sandbox.home / ".the-loop" / "the-loop.env"
+    env_file.parent.mkdir()
+    env_file.write_text("GH_TOKEN=secret\n")
+    result = run(sandbox, script)
+    assert result.returncode == 0, result.stderr
+    assert env_file.read_text() == "GH_TOKEN=secret\n"
+
+
+@by_script
 def test_unreadable_claude_settings_are_left_alone(
     sandbox: Sandbox, script: Path
 ) -> None:

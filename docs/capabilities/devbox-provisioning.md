@@ -67,7 +67,9 @@ is the one introduced in issue-2.
 - On a full run (not `--only`, not `--dry-run`) the system SHALL set zsh as the login
   shell, create `/workspace`, pre-answer Claude Code's startup dialogs with
   `scripts/seed-claude-trust.py` (workspace trust in `~/.claude.json`, bypass-permissions
-  acceptance in `~/.claude/settings.json`), and run the startup commands.
+  acceptance in `~/.claude/settings.json`), create an empty, owner-only
+  `~/.the-loop/the-loop.env` when it does not exist (an existing one is never touched),
+  and run the startup commands.
 - On a full run the system SHALL set `env.CLAUDE_CODE_TMPDIR` in
   `~/.claude/settings.json` to `~/.cache/claude-tmp` and create it, so Claude Code's
   session scratchpads live on disk instead of the RAM-backed `/tmp` tmpfs and its
