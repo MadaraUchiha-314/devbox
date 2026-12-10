@@ -12,11 +12,16 @@ the-loop, poetry, go, gh, podman, shellcheck, ttyd, claude and cursor, then writ
 the script that matches the box:
 
 ```sh
-./scripts/setup.sh               # Debian/Ubuntu (apt) and macOS (Homebrew)
+./scripts/setup.sh               # Debian/Ubuntu (apt)
 ./scripts/setup-arch.sh          # Arch and derivatives (pacman)
+./scripts/setup-mac.sh           # macOS (Homebrew, installed if missing; ~/workspace)
 ```
 
-Both take the same flags (`setup-arch.sh` also takes `--noconfirm` for unattended runs):
+On a Mac, use `setup-mac.sh`. `setup.sh` still runs there, with an existing Homebrew for
+system packages, but it installs most tools from their vendors and skips the workspace
+steps, because macOS cannot create `/workspace`.
+
+All take the same flags (`setup-arch.sh` also takes `--noconfirm` for unattended runs):
 
 ```sh
 ./scripts/setup.sh --dry-run     # show the plan, change nothing

@@ -1,4 +1,4 @@
-"""Test harness for `scripts/setup.sh` and `scripts/setup-arch.sh`.
+"""Test harness for `scripts/setup.sh`, `scripts/setup-arch.sh` and `scripts/setup-mac.sh`.
 
 The script under test exists to mutate the machine it runs on, so the tests must
 exercise it without installing anything. Every test therefore runs it inside a **PATH
@@ -158,9 +158,10 @@ class Sandbox:
             "PATH": str(self.bin),
             "HOME": str(self.home),
             "TMPDIR": str(self.root / "tmp"),
-            # Never the host's own /workspace or /usr/local/go.
+            # Never the host's own /workspace, /usr/local/go or Homebrew.
             "DEVBOX_WORKSPACE": str(self.root / "workspace"),
             "DEVBOX_GO_ROOT": str(self.root / "go"),
+            "DEVBOX_BREW_PREFIX": str(self.root / "homebrew"),
         }
         if env:
             environment.update(env)

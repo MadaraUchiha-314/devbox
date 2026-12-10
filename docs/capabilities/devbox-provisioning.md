@@ -23,6 +23,11 @@ and the startup commands (`claude --upgrade`, `cursor --upgrade`, keepalive).
 |-------------------------|--------------------------|----------------------|--------------------------------------------------------------------------|
 | `scripts/setup.sh`      | Debian/Ubuntu, macOS     | apt / Homebrew       | nvm, bun, uv, go, gh (apt repo), ttyd, oh-my-zsh, poetry, claude, cursor |
 | `scripts/setup-arch.sh` | Arch and its derivatives | pacman               | oh-my-zsh, poetry, claude, cursor                                        |
+| `scripts/setup-mac.sh`  | macOS                    | Homebrew             | Homebrew itself, nvm, oh-my-zsh, poetry, claude, cursor                  |
+
+On macOS, `setup-mac.sh` is the script to use. `setup.sh` also runs there, but takes
+only system packages from an existing Homebrew. All three install yarn and pnpm with
+corepack, so every box gets the same major versions.
 
 They share a user interface, a tool registry (`TOOLS`, in the same order), the same
 `main`, the same `~/.zshrc` markers and a summary table; they differ only in where a tool
@@ -105,8 +110,9 @@ is the one introduced in issue-2.
 |-------------------------|----------------------------------------------|---------------------|
 | `scripts/setup.sh`      | Debian/Ubuntu (x86-64, arm64), macOS         | fails closed, named |
 | `scripts/setup-arch.sh` | Arch, Omarchy, EndeavourOS, CachyOS, Manjaro | fails closed, named |
+| `scripts/setup-mac.sh`  | macOS (Apple Silicon, Intel), never as root  | fails closed, named |
 
-`setup.sh` targets **bash 3.2**, the version macOS ships as `/bin/bash`.
+`setup.sh` and `setup-mac.sh` target **bash 3.2**, the version macOS ships as `/bin/bash`.
 
 ### Pinned versions
 

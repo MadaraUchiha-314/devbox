@@ -22,22 +22,42 @@ from conftest import BASH, REPO_ROOT, Sandbox
 
 SETUP = REPO_ROOT / "scripts" / "setup.sh"
 SETUP_ARCH = REPO_ROOT / "scripts" / "setup-arch.sh"
+SETUP_MAC = REPO_ROOT / "scripts" / "setup-mac.sh"
 
 BEGIN = "# >>> devbox setup.sh managed block >>>"
 
-by_script = pytest.mark.parametrize("script", (SETUP, SETUP_ARCH), ids=lambda p: p.name)
+by_script = pytest.mark.parametrize(
+    "script", (SETUP, SETUP_ARCH, SETUP_MAC), ids=lambda p: p.name
+)
 
 
 def run(sandbox: Sandbox, script: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    """Run either script; the Arch one also gets a fake os-release and pacman."""
+    """Run any script; Arch gets a fake os-release and pacman, macOS a fake Mac."""
     env: dict[str, str] = {}
+    if script == SETUP_MAC:
+        fake_mac(sandbox)
     if script == SETUP_ARCH:
         os_release = sandbox.root / "os-release"
         os_release.write_text("ID=arch\n")
         env["DEVBOX_OS_RELEASE"] = str(os_release)
+        sandbox.script_stub(
+            "uname",
+            '#!/bin/sh\ncase "$1" in -m) echo x86_64 ;; *) echo Linux ;; esac\n',
+        )
         if not (sandbox.bin / "pacman").exists():
             sandbox.stub("pacman")
     return sandbox.run(*args, env=env, script=script)
+
+
+def fake_mac(sandbox: Sandbox) -> None:
+    """Make the sandbox look like an Apple Silicon Mac with Homebrew and the CLT."""
+    sandbox.script_stub(
+        "uname",
+        '#!/bin/sh\ncase "$1" in -m) echo arm64 ;; *) echo Darwin ;; esac\n',
+    )
+    sandbox.stub("xcode-select", stdout="/Library/Developer/CommandLineTools")
+    if not (sandbox.bin / "brew").exists():
+        sandbox.stub("brew")
 
 
 def source(
@@ -64,16 +84,17 @@ def main_steps(script: Path) -> list[str]:
 # --------------------------------------------------------------------------------------
 
 
-def test_both_scripts_provision_the_same_tools_in_the_same_order() -> None:
+@pytest.mark.parametrize("edition", (SETUP_ARCH, SETUP_MAC), ids=lambda p: p.name)
+def test_editions_provision_the_same_tools_in_the_same_order(edition: Path) -> None:
     """
-    Scenario: The Arch edition differs in where tools come from, never in which
-        Given both scripts
+    Scenario: An edition differs in where tools come from, never in which
+        Given setup.sh and an edition (Arch, macOS)
         When their TOOLS lists and main() bodies are compared
         Then they are identical
     """
     tools = re.compile(r'^TOOLS="([^"]+)"', re.MULTILINE)
-    assert tools.findall(SETUP.read_text()) == tools.findall(SETUP_ARCH.read_text())
-    assert main_steps(SETUP) == main_steps(SETUP_ARCH)
+    assert tools.findall(SETUP.read_text()) == tools.findall(edition.read_text())
+    assert main_steps(SETUP) == main_steps(edition)
 
 
 def code(script: Path) -> str:
@@ -86,6 +107,7 @@ def test_setup_never_calls_pacman_and_arch_never_calls_apt() -> None:
     assert "pacman" not in code(SETUP)
     assert "apt-get" in code(SETUP)
     assert not re.search(r"\b(apt-get|dpkg|brew)\b", code(SETUP_ARCH))
+    assert not re.search(r"\b(apt-get|dpkg|pacman)\b", code(SETUP_MAC))
 
 
 # --------------------------------------------------------------------------------------
@@ -215,6 +237,48 @@ def test_unreadable_claude_settings_are_left_alone(
     assert result.returncode == 0, result.stderr
     assert "could not set the claude temp dir" in result.stderr
     assert settings.read_text() == "{ not json"
+
+
+@by_script
+@pytest.mark.parametrize("tool", ("yarn", "pnpm"))
+def test_corepack_is_installed_when_node_no_longer_bundles_it(
+    sandbox: Sandbox, script: Path, tool: str
+) -> None:
+    """
+    Scenario: Node 25+ ships without corepack
+        Given node and npm, but no corepack
+        When the script is run with --only yarn (or pnpm)
+        Then npm installs corepack, it is linked into ~/.local/bin
+        And corepack enables the tool there
+    """
+    npm_log = sandbox.root / "npm.log"
+    corepack_log = sandbox.root / "corepack.log"
+    prefix = sandbox.root / "npm-global"
+    chmod = shutil.which("chmod")  # resolved outside the sandbox, which has none
+    sandbox.script_stub(
+        "npm",
+        "#!/bin/sh\n"
+        f'printf "%s\\n" "$*" >> {npm_log}\n'
+        f'if [ "$1" = prefix ]; then echo {prefix}; exit 0; fi\n'
+        f"mkdir -p {prefix}/bin\n"
+        f"cat > {prefix}/bin/corepack <<'EOF'\n"
+        "#!/bin/sh\n"
+        f'printf "%s\\n" "$*" >> {corepack_log}\n'
+        f'if [ "$1" = enable ]; then printf "#!/bin/sh\\n" > "$3/$4"; {chmod} +x "$3/$4"; fi\n'
+        "EOF\n"
+        f"{chmod} +x {prefix}/bin/corepack\n",
+    )
+
+    result = run(sandbox, script, "--only", tool)
+
+    assert result.returncode == 0, result.stderr
+    assert "install -g corepack" in npm_log.read_text().splitlines()
+    linked = sandbox.home / ".local" / "bin" / "corepack"
+    assert linked.resolve() == (prefix / "bin" / "corepack").resolve()
+    enable = f"enable --install-directory {sandbox.home / '.local' / 'bin'} {tool}"
+    assert enable in corepack_log.read_text().splitlines()
+    assert f"{tool} " in result.stdout and "installed" in result.stdout
+    assert "failed (optional)" not in result.stdout
 
 
 # --------------------------------------------------------------------------------------

@@ -623,9 +623,23 @@ install_npm() {
 
 install_bun() { pacman_install bun; }
 
-# yarn & pnpm via corepack (ships with node) — no global npm churn.
+# yarn & pnpm via corepack. Node bundled corepack up to 24; from 25 on it does not, so
+# on a current LTS it is installed once with npm and linked into ~/.local/bin, next to
+# the node symlinks, so later shells and --only runs find it.
+ensure_corepack() {
+    have corepack && return 0
+    have npm || die "cannot install corepack: npm is not available"
+    log "corepack is not bundled with this node — installing it with npm"
+    npm install -g corepack
+    local prefix
+    prefix="$(npm prefix -g)" || die "cannot find npm's global prefix"
+    [ -x "${prefix}/bin/corepack" ] || die "npm installed corepack, but ${prefix}/bin/corepack is not there"
+    mkdir -p "${HOME}/.local/bin"
+    ln -sfn "${prefix}/bin/corepack" "${HOME}/.local/bin/corepack"
+}
+
 install_corepack_tool() {
-    have corepack || die "cannot install $1: corepack (bundled with node) is not available"
+    ensure_corepack
     corepack enable --install-directory "${HOME}/.local/bin" "$1"
     corepack prepare "$2" --activate
 }
