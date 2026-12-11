@@ -9,21 +9,23 @@ a fresh laptop — in one command. They install the toolchain:
 
 | Group  | Tools                                           |
 |--------|-------------------------------------------------|
+| brew   | Homebrew (`setup-mac.sh` only, first)           |
 | shell  | zsh, oh-my-zsh, wget, curl, build tools         |
 | node   | nvm, node, npm, bun, yarn, pnpm                 |
 | python | uv, python3 (+ pip), the-loop (CLI), poetry     |
-| system | go, gh, podman, shellcheck, ttyd                |
+| system | go, gh, podman, shellcheck, tmux, ttyd          |
 | agents | claude, the-loop (claude plugin), codex, cursor |
+| editor | vscode                                          |
 
 and then configure the box: `~/.vimrc`, `~/.zshrc` with a managed PATH/env block, zsh as
 the login shell, `/workspace` with the `<host>/<org>/<repo>` clone layout (`clone_repo`),
 and the startup commands (`claude --upgrade`, `cursor-agent update`).
 
-| Script                  | For                      | System packages from | Vendor installers for                                                           |
-|-------------------------|--------------------------|----------------------|---------------------------------------------------------------------------------|
-| `scripts/setup.sh`      | Debian/Ubuntu, macOS     | apt / Homebrew       | nvm, bun, uv, go, gh (apt repo), ttyd, oh-my-zsh, poetry, claude, codex, cursor |
-| `scripts/setup-arch.sh` | Arch and its derivatives | pacman               | oh-my-zsh, poetry, claude, codex, cursor                                        |
-| `scripts/setup-mac.sh`  | macOS                    | Homebrew             | Homebrew itself, nvm, oh-my-zsh, poetry, claude, cursor                         |
+| Script                  | For                      | System packages from | Vendor installers for                                                                          |
+|-------------------------|--------------------------|----------------------|------------------------------------------------------------------------------------------------|
+| `scripts/setup.sh`      | Debian/Ubuntu, macOS     | apt / Homebrew       | nvm, bun, uv, go, gh (apt repo), ttyd, vscode (.deb), oh-my-zsh, poetry, claude, codex, cursor |
+| `scripts/setup-arch.sh` | Arch and its derivatives | pacman               | oh-my-zsh, poetry, claude, codex, cursor                                                       |
+| `scripts/setup-mac.sh`  | macOS                    | Homebrew             | Homebrew itself, nvm, oh-my-zsh, poetry, claude, cursor                                        |
 
 On macOS, `setup-mac.sh` is the script to use. `setup.sh` also runs there, but takes
 only system packages from an existing Homebrew. All three install yarn and pnpm with
@@ -31,7 +33,14 @@ corepack, so every box gets the same major versions, and count them as installed
 once they are linked into `~/.local/bin`. codex comes from npm (`@openai/codex`) on
 Linux and from the Homebrew cask on macOS.
 
-They share a user interface, a tool registry (`TOOLS`, in the same order), the same
+tmux is required: it is the only runner the-loop's poller spawns sessions in, and the
+poller exits at startup without it. VS Code (`code`) is optional. It comes from
+Microsoft's pinned `.deb` on Debian/Ubuntu, whose setup also adds Microsoft's apt
+repository for updates. On Arch it is the `code` package (the open-source build) and on
+macOS the `visual-studio-code` cask.
+
+They share a user interface, a tool registry (`TOOLS`, in the same order, except that
+`setup-mac.sh` puts `homebrew` first), the same
 `main`, the same `~/.zshrc` markers and a summary table; they differ only in where a tool
 comes from. Both walk the tools in dependency order, detect each one before touching it,
 and verify it after installing.
@@ -57,8 +66,8 @@ is the one introduced in issue-2.
 - WHEN invoked with an unrecognised flag or `--only` value THEN the system SHALL print
   usage to stderr and exit `2` without installing anything.
 - WHEN a required tool is missing after its installer reported success THEN the system
-  SHALL exit non-zero naming that tool. yarn, pnpm, the-loop plugin, codex and cursor are
-  optional: a failure is reported in the summary and the run continues.
+  SHALL exit non-zero naming that tool. yarn, pnpm, the-loop plugin, codex, cursor and
+  vscode are optional: a failure is reported in the summary and the run continues.
 - WHEN nothing was installed THEN the system SHALL say the box is already provisioned
   rather than asking the operator to open a new shell.
 - The system SHALL write `~/.vimrc`, create `~/.zshrc` if absent, and keep every PATH/env
@@ -88,14 +97,16 @@ is the one introduced in issue-2.
 
 - System packages SHALL come from apt (one `apt-get update` per run) or, on macOS,
   Homebrew. go comes from the go.dev tarball into `/usr/local/go`, gh from GitHub's apt
-  repository, ttyd from its release binary — the distro versions lag or are absent.
+  repository, ttyd from its release binary, VS Code from Microsoft's `.deb` — the
+  distro versions lag or are absent.
 - python3 SHALL come from apt when that one meets the 3.11 floor, otherwise from uv's
   managed CPython.
 
 ### `scripts/setup-arch.sh` only
 
 - Every tool the official Arch repositories carry (zsh, wget, curl, base-devel, uv,
-  python + python-pip, nvm, bun, go, github-cli, podman, shellcheck, ttyd) SHALL come
+  python + python-pip, nvm, bun, go, github-cli, podman, shellcheck, tmux, ttyd, code)
+  SHALL come
   from pacman. `node` SHALL come from nvm rather than `extra/nodejs` — a pacman-owned
   `/usr/bin/node` would shadow every version nvm manages.
 - The system SHALL invoke pacman only as `pacman -S --needed [--noconfirm] -- <pkgs>`,
@@ -134,6 +145,7 @@ manifest, the latest the-loop is installed.
 | `BUN_VERSION`      | `bun-v1.3.14` | pins the bun installed; `bun.sh/install` is not itself versioned |
 | `GO_VERSION`       | `1.22.5`      | go.dev release tarball                                           |
 | `TTYD_VERSION`     | `1.7.7`       | GitHub release binary                                            |
+| `VSCODE_VERSION`   | `1.150.0`     | Microsoft `.deb` (`update.code.visualstudio.com`), Debian only   |
 | `PYTHON_VERSION`   | `3.13`        | uv fallback only; pinned minor, patch floats                     |
 | node               | —             | deliberately unpinned (`nvm install --lts`)                      |
 
@@ -168,3 +180,4 @@ Pointers, not copies:
 | —         | Added `scripts/setup-arch.sh`: the same contract on Arch and its derivatives, installing uv/python/nvm/bun with `sudo pacman -S --needed` and no downloads at all; node still from nvm                                                                                                                                                                  | —                                                                                          |
 | —         | Merged in the provisioning gist: zsh/oh-my-zsh, wget, build tools, yarn, pnpm, the-loop (CLI + plugin), poetry, go, gh, podman, shellcheck, ttyd, claude, cursor; dotfiles, managed `~/.zshrc` block, login shell, `/workspace` + `clone_repo`, startup commands. Root is now allowed (cloud containers) and system steps escalate through `maybe_sudo` | —                                                                                          |
 | —         | Claude Code's temp dir moves to `~/.cache/claude-tmp` via `~/.claude/settings.json`: its scratchpads had filled the per-user quota on systemd's tmpfs `/tmp`, failing every later write (the-loop's comment delivery included) with EDQUOT                                                                                                              | —                                                                                          |
+| —         | Added tmux (required: the-loop's poller exits without it, and it had been missing since the gist merge), VS Code (optional) to every script, and Homebrew as `setup-mac.sh`'s first, explicit tool                                                                                                                                                      | —                                                                                          |

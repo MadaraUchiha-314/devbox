@@ -25,8 +25,10 @@ FORMULAE = {
     "gh": "gh",
     "podman": "podman",
     "shellcheck": "shellcheck",
+    "tmux": "tmux",
     "ttyd": "ttyd",
     "codex": "--cask codex",
+    "vscode": "--cask visual-studio-code",
 }
 
 
@@ -74,7 +76,8 @@ def test_dry_run_calls_no_package_manager(mac: Sandbox) -> None:
     result = mac.run("--dry-run", script=SCRIPT)
     assert result.returncode == 0, result.stderr
     assert "would install" in result.stdout
-    assert brew_calls(mac) == []
+    # Reporting the installed Homebrew's version is the only call a plan may make.
+    assert [call for call in brew_calls(mac) if call != "--version"] == []
     assert mac.home_tree() == set()
 
 
@@ -136,3 +139,47 @@ def test_managed_block_loads_homebrew_first(mac: Sandbox) -> None:
     text = (mac.home / ".zshrc").read_text()
     block = text.split("# >>> devbox setup.sh managed block >>>\n", 1)[1]
     assert block.splitlines()[0].endswith('/bin/brew shellenv)"')
+
+
+def test_homebrew_is_the_first_tool_and_is_planned_when_missing(
+    sandbox: Sandbox,
+) -> None:
+    """
+    Scenario: A fresh Mac with no Homebrew plans its install before anything else
+        Given a Mac where brew is not installed
+        When the script is run with --dry-run
+        Then homebrew is the first tool, and it is planned rather than fetched
+    """
+    sandbox.script_stub(
+        "uname", '#!/bin/sh\ncase "$1" in -m) echo arm64 ;; *) echo Darwin ;; esac\n'
+    )
+    result = sandbox.run("--dry-run", script=SCRIPT)
+    assert result.returncode == 0, result.stderr
+    rows = [line for line in result.stdout.splitlines() if line.endswith("planned")]
+    assert rows[0].split()[0] == "homebrew", result.stdout
+
+
+def test_only_homebrew_installs_homebrew(sandbox: Sandbox) -> None:
+    """
+    Scenario: Homebrew can be installed on its own
+        Given a Mac where brew is not installed
+        When the script is run with --only homebrew
+        Then the Homebrew installer is downloaded over HTTPS
+    """
+    sandbox.script_stub(
+        "uname", '#!/bin/sh\ncase "$1" in -m) echo arm64 ;; *) echo Darwin ;; esac\n'
+    )
+    log = sandbox.root / "curl.log"
+    sandbox.script_stub("curl", f'#!/bin/sh\nprintf "%s\\n" "$*" >> {log}\nexit 22\n')
+    result = sandbox.run("--only", "homebrew", script=SCRIPT)
+    assert result.returncode == 1
+    assert "https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh" in (
+        log.read_text()
+    )
+
+
+def test_existing_homebrew_is_reported_with_its_version(mac: Sandbox) -> None:
+    mac.script_stub("brew", '#!/bin/sh\necho "Homebrew 4.6.3"\n')
+    result = mac.run("--dry-run", "--only", "homebrew", script=SCRIPT)
+    assert result.returncode == 0, result.stderr
+    assert "homebrew" in result.stdout and "4.6.3" in result.stdout

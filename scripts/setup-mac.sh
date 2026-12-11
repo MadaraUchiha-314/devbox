@@ -3,11 +3,13 @@
 # devbox setup, macOS edition — clone this laptop's settings and installations onto a
 # Mac (a fresh MacBook, Apple Silicon or Intel):
 #
+#     brew       Homebrew (installed first when missing)
 #     shell      zsh · oh-my-zsh · wget · curl · vim · build tools (Xcode CLT)
 #     node       nvm · node · npm · bun · yarn · pnpm
 #     python     uv · python3 (+ pip, venv) · the-loop · poetry
-#     system     go · gh · podman · shellcheck · ttyd
+#     system     go · gh · podman · shellcheck · tmux · ttyd
 #     agents     claude · the-loop (claude plugin) · codex · cursor
+#     editor     vscode (VS Code; optional)
 #
 # and then configures it: ~/.vimrc and ~/.zshrc, a managed PATH/env block in ~/.zshrc,
 # ~/workspace with the <host>/<org>/<repo> clone layout, claude's temp dir
@@ -16,8 +18,8 @@
 # Same steps, same order, same flags and same ~/.zshrc managed block as the sibling
 # scripts/setup.sh. The difference is where things come from: every tool Homebrew
 # carries is installed with `brew install` (codex as a cask) — one source of truth for
-# what is on the box, one `brew upgrade` to move it forward. Homebrew itself is installed
-# first if this Mac has none. Only what Homebrew does not carry well (oh-my-zsh, nvm,
+# what is on the box, one `brew upgrade` to move it forward. Homebrew itself is the first
+# tool: installed when this Mac has none, so everything after it can use it. Only what Homebrew does not carry well (oh-my-zsh, nvm,
 # poetry, claude, cursor, the-loop, and node via nvm) comes from its vendor; yarn and
 # pnpm come from corepack, as in setup.sh, because Homebrew's yarn is the old Yarn 1.
 #
@@ -44,10 +46,12 @@ set -euo pipefail
 # for setup-arch.sh. The one thing this script asserts is a floor for python3, matching
 # this repo's pyproject.toml.
 #
-#   wget, vim, uv, go, gh, podman, shellcheck, ttyd    homebrew/core, same name
+#   wget, vim, uv, go, gh, podman, shellcheck,         homebrew/core, same name
+#   tmux, ttyd
 #   python3                                            homebrew/core `python`
 #   bun                                                the oven-sh/bun tap (bun's own)
 #   codex                                              homebrew/cask `codex`
+#   vscode                                             homebrew/cask `visual-studio-code`
 #
 # zsh and curl ship with macOS and are not replaced. nvm is not taken from Homebrew: nvm
 # upstream does not support that install, so it comes from its pinned installer.
@@ -69,14 +73,16 @@ CLAUDE_INSTALLER_URL="https://claude.ai/install.sh"
 CURSOR_INSTALLER_URL="https://cursor.com/install"
 OH_MY_ZSH_INSTALLER_URL="https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh"
 
-# Dependency order: nvm provides node, node brings npm; uv
+# Dependency order: Homebrew installs most of what follows, so it comes first. This is
+# the one entry the other editions do not have: they get system packages from apt or
+# pacman. nvm provides node, node brings npm; uv
 # installs the-loop; poetry's installer needs python3; the-loop's claude plugin needs
 # claude.
-TOOLS="zsh wget curl vim build-tools oh-my-zsh nvm node npm bun yarn pnpm uv python3 the-loop poetry go gh podman shellcheck ttyd claude the-loop-plugin codex cursor"
+TOOLS="homebrew zsh wget curl vim build-tools oh-my-zsh nvm node npm bun yarn pnpm uv python3 the-loop poetry go gh podman shellcheck tmux ttyd claude the-loop-plugin codex cursor vscode"
 
 # Nice-to-haves: a failed install is reported in the summary and the run goes on, rather
 # than aborting a provision that is otherwise fine.
-OPTIONAL_TOOLS="yarn pnpm the-loop-plugin codex cursor"
+OPTIONAL_TOOLS="yarn pnpm the-loop-plugin codex cursor vscode"
 
 readonly NVM_TAG PYTHON_MIN_MINOR
 readonly NVM_INSTALLER_URL HOMEBREW_INSTALLER_URL POETRY_INSTALLER_URL
@@ -254,9 +260,9 @@ fetch_and_run() {
 
 # --- System packages ------------------------------------------------------------------
 #
-# Every Homebrew call goes through here. Homebrew is installed on first use rather than
-# up front, so a --dry-run, or a run on a box that needs nothing from it, never fetches
-# its installer. The installer asks for the sudo password itself (it creates the prefix
+# Every Homebrew call goes through here. A full run installs Homebrew as its first tool;
+# brew_install also installs it on first use, so an --only run of any tool works on a Mac
+# that has none. A --dry-run never fetches its installer. The installer asks for the sudo password itself (it creates the prefix
 # directory), and installs the Xcode Command Line Tools when they are missing.
 
 # Put Homebrew on this run's PATH in the order the ~/.zshrc block gives later shells:
@@ -390,6 +396,8 @@ preflight() {
 #   version_<t>  prints the installed version (or 'unknown')
 #   install_<t>  installs it; the driver re-runs detect_<t> afterwards to verify
 
+# On PATH, or at its prefix (a fresh install is not on PATH until a new shell).
+detect_homebrew() { have brew || [ -x "${BREW_PREFIX}/bin/brew" ]; }
 detect_zsh() { have zsh; }
 detect_wget() { have wget; }
 detect_curl() { have curl; }
@@ -412,10 +420,12 @@ detect_go() { have go; }
 detect_gh() { have gh; }
 detect_podman() { have podman; }
 detect_shellcheck() { have shellcheck; }
+detect_tmux() { have tmux; }
 detect_ttyd() { have ttyd; }
 detect_claude() { have claude; }
 detect_cursor() { have cursor-agent; }
 detect_codex() { have codex; }
+detect_vscode() { have code; }
 
 # nvm is a shell function, not a binary — it is never on PATH, so look for its script.
 detect_nvm() { [ -s "${NVM_DIR}/nvm.sh" ]; }
@@ -464,6 +474,13 @@ version_of() {
     printf '%s' "${reported:-unknown}"
 }
 
+version_homebrew() {
+    if have brew; then
+        version_of brew --version
+    else
+        version_of "${BREW_PREFIX}/bin/brew" --version
+    fi
+}
 version_zsh() { version_of zsh --version; }
 version_wget() { version_of wget --version; }
 version_curl() { version_of curl --version; }
@@ -490,10 +507,13 @@ version_go() {
 version_gh() { version_of gh --version; }
 version_podman() { version_of podman --version; }
 version_shellcheck() { version_of shellcheck --version; }
+version_tmux() { version_of tmux -V; }
 version_ttyd() { version_of ttyd --version; }
 version_claude() { version_of claude --version; }
 version_cursor() { version_of cursor-agent --version; }
 version_codex() { version_of codex --version; }
+# `code --version` prints the version, then the commit and the architecture.
+version_vscode() { version_of code --version; }
 
 # `uv --version` prints "uv 0.12.0", and older builds append a commit and date —
 # report just the number, like every other tool.
@@ -531,6 +551,10 @@ version_nvm() {
 }
 
 # --- Tool registry: install -----------------------------------------------------------
+
+# The installer asks for the sudo password itself, and installs the Xcode Command Line
+# Tools when they are missing.
+install_homebrew() { ensure_homebrew; }
 
 # macOS ships zsh, curl and vim, so these normally only run on a stripped-down box.
 install_zsh() { brew_install zsh; }
@@ -653,6 +677,9 @@ install_podman() { brew_install podman; }
 # Lints scripts/*.sh per CLAUDE.md.
 install_shellcheck() { brew_install shellcheck; }
 
+# tmux — the-loop's only session runner: its poller will not start without it.
+install_tmux() { brew_install tmux; }
+
 # ttyd — share a terminal over the web.
 install_ttyd() { brew_install ttyd; }
 
@@ -671,6 +698,9 @@ install_the_loop_plugin() {
 install_codex() { brew_install --cask codex; }
 
 install_cursor() { fetch_and_run "${CURSOR_INSTALLER_URL}"; }
+
+# VS Code, as a cask; the cask also links the `code` command into Homebrew's bin.
+install_vscode() { brew_install --cask visual-studio-code; }
 
 # --- Configuration --------------------------------------------------------------------
 

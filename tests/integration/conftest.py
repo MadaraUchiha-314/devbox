@@ -122,7 +122,8 @@ class Sandbox:
         self.install_nvm_stub()
         for name in (
             "zsh", "wget", "vim", "cc", "make", "git", "the-loop", "poetry", "go",
-            "gh", "podman", "shellcheck", "ttyd", "claude", "codex", "cursor-agent",
+            "gh", "podman", "shellcheck", "tmux", "ttyd", "claude", "codex",
+            "cursor-agent", "code",
         ):  # fmt: skip
             self.stub(name, stdout=f"{name} 1.0.0")
         # yarn and pnpm count only where corepack links them, not anywhere on PATH.
