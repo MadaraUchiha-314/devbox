@@ -59,6 +59,11 @@ THE_LOOP_VERSION = re.search(
     r'^theLoopVersion:\s*"?([^"\s]+)"?\s*$', THE_LOOP_MANIFEST.read_text(), re.MULTILINE
 ).group(1)  # type: ignore[union-attr]
 
+#: chrome-devtools-mcp's pin, read from setup.sh (every edition carries the same value).
+CHROME_DEVTOOLS_MCP_VERSION = re.search(
+    r'^CHROME_DEVTOOLS_MCP_VERSION="([^"]+)"$', SCRIPT.read_text(), re.MULTILINE
+).group(1)  # type: ignore[union-attr]
+
 
 @dataclass
 class Sandbox:
@@ -154,6 +159,12 @@ class Sandbox:
         plugins.mkdir(parents=True, exist_ok=True)
         (plugins / "installed_plugins.json").write_text(
             '{"plugins": {"the-loop@the-loop": []}}'
+        )
+
+        # The Chrome DevTools MCP server, registered at the pin, as `claude mcp add` does.
+        (self.home / ".claude.json").write_text(
+            '{"mcpServers": {"chrome-devtools": {"type": "stdio", "command": "npx", '
+            f'"args": ["-y", "chrome-devtools-mcp@{CHROME_DEVTOOLS_MCP_VERSION}"]}}}}}}\n'
         )
 
     def run(

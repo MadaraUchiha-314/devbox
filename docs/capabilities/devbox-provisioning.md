@@ -7,15 +7,15 @@
 Two scripts clone the owner's laptop setup onto a machine — a remote cloud workspace or
 a fresh laptop — in one command. They install the toolchain:
 
-| Group  | Tools                                           |
-|--------|-------------------------------------------------|
-| brew   | Homebrew (`setup-mac.sh` only, first)           |
-| shell  | zsh, oh-my-zsh, wget, curl, build tools         |
-| node   | nvm, node, npm, bun, yarn, pnpm                 |
-| python | uv, python3 (+ pip), the-loop (CLI), poetry     |
-| system | go, gh, podman, shellcheck, tmux, ttyd          |
-| agents | claude, the-loop (claude plugin), codex, cursor |
-| editor | vscode                                          |
+| Group  | Tools                                                                |
+|--------|----------------------------------------------------------------------|
+| brew   | Homebrew (`setup-mac.sh` only, first)                                |
+| shell  | zsh, oh-my-zsh, wget, curl, build tools                              |
+| node   | nvm, node, npm, bun, yarn, pnpm                                      |
+| python | uv, python3 (+ pip), the-loop (CLI), poetry                          |
+| system | go, gh, podman, shellcheck, tmux, ttyd                               |
+| agents | claude, the-loop (claude plugin), chrome-devtools-mcp, codex, cursor |
+| editor | vscode                                                               |
 
 and then configure the box: `~/.vimrc`, `~/.zshrc` with a managed PATH/env block, zsh as
 the login shell, `/workspace` with the `<host>/<org>/<repo>` clone layout (`clone_repo`),
@@ -38,6 +38,13 @@ poller exits at startup without it. VS Code (`code`) is optional. It comes from
 Microsoft's pinned `.deb` on Debian/Ubuntu, whose setup also adds Microsoft's apt
 repository for updates. On Arch it is the `code` package (the open-source build) and on
 macOS the `visual-studio-code` cask.
+
+chrome-devtools-mcp is optional. It registers the Chrome DevTools MCP server for every
+claude session on the box (`claude mcp add --scope user chrome-devtools -- npx -y
+chrome-devtools-mcp@<pin>`), so the `mcp__chrome-devtools__*` tools a repository
+pre-approves are actually there. It counts as installed only at the pinned version, and
+a registration at another version is replaced. It drives a Chrome that is already
+installed; no script installs Chrome.
 
 They share a user interface, a tool registry (`TOOLS`, in the same order, except that
 `setup-mac.sh` puts `homebrew` first), the same
@@ -66,8 +73,8 @@ is the one introduced in issue-2.
 - WHEN invoked with an unrecognised flag or `--only` value THEN the system SHALL print
   usage to stderr and exit `2` without installing anything.
 - WHEN a required tool is missing after its installer reported success THEN the system
-  SHALL exit non-zero naming that tool. yarn, pnpm, the-loop plugin, codex, cursor and
-  vscode are optional: a failure is reported in the summary and the run continues.
+  SHALL exit non-zero naming that tool. yarn, pnpm, the-loop plugin,
+  chrome-devtools-mcp, codex, cursor and vscode are optional: a failure is reported in the summary and the run continues.
 - WHEN nothing was installed THEN the system SHALL say the box is already provisioned
   rather than asking the operator to open a new shell.
 - The system SHALL write `~/.vimrc`, create `~/.zshrc` if absent, and keep every PATH/env
@@ -138,16 +145,17 @@ every script reads `theLoopVersion` from `.the-loop/manifest.yaml`, the one plac
 version is set, and moves a box on another version to it. Outside the repo, with no
 manifest, the latest the-loop is installed.
 
-| Constant           | Value         | Notes                                                            |
-|--------------------|---------------|------------------------------------------------------------------|
-| `NVM_TAG`          | `v0.40.6`     | tag-versioned installer URL                                      |
-| `UV_VERSION`       | `0.12.0`      | version-scoped installer URL                                     |
-| `BUN_VERSION`      | `bun-v1.3.14` | pins the bun installed; `bun.sh/install` is not itself versioned |
-| `GO_VERSION`       | `1.22.5`      | go.dev release tarball                                           |
-| `TTYD_VERSION`     | `1.7.7`       | GitHub release binary                                            |
-| `VSCODE_VERSION`   | `1.150.0`     | Microsoft `.deb` (`update.code.visualstudio.com`), Debian only   |
-| `PYTHON_VERSION`   | `3.13`        | uv fallback only; pinned minor, patch floats                     |
-| node               | —             | deliberately unpinned (`nvm install --lts`)                      |
+| Constant                      | Value         | Notes                                                            |
+|-------------------------------|---------------|------------------------------------------------------------------|
+| `NVM_TAG`                     | `v0.40.6`     | tag-versioned installer URL                                      |
+| `UV_VERSION`                  | `0.12.0`      | version-scoped installer URL                                     |
+| `BUN_VERSION`                 | `bun-v1.3.14` | pins the bun installed; `bun.sh/install` is not itself versioned |
+| `GO_VERSION`                  | `1.22.5`      | go.dev release tarball                                           |
+| `TTYD_VERSION`                | `1.7.7`       | GitHub release binary                                            |
+| `VSCODE_VERSION`              | `1.150.0`     | Microsoft `.deb` (`update.code.visualstudio.com`), Debian only   |
+| `CHROME_DEVTOOLS_MCP_VERSION` | `1.16.0`      | npm package `npx` runs; every script                             |
+| `PYTHON_VERSION`              | `3.13`        | uv fallback only; pinned minor, patch floats                     |
+| node                          | —             | deliberately unpinned (`nvm install --lts`)                      |
 
 The oh-my-zsh, poetry, claude and cursor installers, and codex's npm package, are not
 versioned. Bump a pin by
@@ -181,3 +189,4 @@ Pointers, not copies:
 | —         | Merged in the provisioning gist: zsh/oh-my-zsh, wget, build tools, yarn, pnpm, the-loop (CLI + plugin), poetry, go, gh, podman, shellcheck, ttyd, claude, cursor; dotfiles, managed `~/.zshrc` block, login shell, `/workspace` + `clone_repo`, startup commands. Root is now allowed (cloud containers) and system steps escalate through `maybe_sudo` | —                                                                                          |
 | —         | Claude Code's temp dir moves to `~/.cache/claude-tmp` via `~/.claude/settings.json`: its scratchpads had filled the per-user quota on systemd's tmpfs `/tmp`, failing every later write (the-loop's comment delivery included) with EDQUOT                                                                                                              | —                                                                                          |
 | —         | Added tmux (required: the-loop's poller exits without it, and it had been missing since the gist merge), VS Code (optional) to every script, and Homebrew as `setup-mac.sh`'s first, explicit tool                                                                                                                                                      | —                                                                                          |
+| —         | Added chrome-devtools-mcp (optional): the Chrome DevTools MCP server, registered at user scope at a pinned version, in every script                                                                                                                                                                                                                     | —                                                                                          |

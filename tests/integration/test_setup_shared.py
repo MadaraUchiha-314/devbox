@@ -18,7 +18,13 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from conftest import BASH, REPO_ROOT, THE_LOOP_VERSION, Sandbox
+from conftest import (
+    BASH,
+    CHROME_DEVTOOLS_MCP_VERSION,
+    REPO_ROOT,
+    THE_LOOP_VERSION,
+    Sandbox,
+)
 
 SETUP = REPO_ROOT / "scripts" / "setup.sh"
 SETUP_ARCH = REPO_ROOT / "scripts" / "setup-arch.sh"
@@ -409,6 +415,65 @@ def test_full_run_seeds_claude_trust_and_upgrades_the_agents(
     assert settings["skipDangerousModePermissionPrompt"] is True
     assert "update" in cursor_log.read_text().splitlines()
     assert "keepalive" not in result.stdout + result.stderr
+
+
+@by_script
+def test_chrome_devtools_mcp_is_registered_at_the_pin(
+    sandbox: Sandbox, script: Path
+) -> None:
+    """
+    Scenario: The Chrome DevTools MCP server is registered for every claude session
+        Given a box with claude and npx but no chrome-devtools MCP server
+        When the script is run with --only chrome-devtools-mcp
+        Then any older registration is removed
+        And the server is added at user scope, running the pinned package through npx
+    """
+    log = sandbox.root / "claude.log"
+    registered = sandbox.root / "registered.json"
+    registered.write_text(
+        '{"mcpServers": {"chrome-devtools": {"args": '
+        f'["-y", "chrome-devtools-mcp@{CHROME_DEVTOOLS_MCP_VERSION}"]}}}}\n'
+    )
+    config = sandbox.home / ".claude.json"
+    sandbox.script_stub(
+        "claude",
+        "#!/bin/sh\n"
+        f'printf "%s\\n" "$*" >> {log}\n'
+        f'if [ "$1 $2" = "mcp add" ]; then cat {registered} > {config}; fi\n',
+    )
+    sandbox.stub("npx")
+    result = run(sandbox, script, "--only", "chrome-devtools-mcp")
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().splitlines() == [
+        "mcp remove --scope user chrome-devtools",
+        (
+            "mcp add --scope user chrome-devtools -- npx -y "
+            f"chrome-devtools-mcp@{CHROME_DEVTOOLS_MCP_VERSION}"
+        ),
+    ]
+    assert re.search(
+        rf"^chrome-devtools-mcp\s+{re.escape(CHROME_DEVTOOLS_MCP_VERSION)}\s+installed",
+        result.stdout,
+        re.MULTILINE,
+    ), result.stdout
+
+
+@by_script
+def test_chrome_devtools_mcp_at_another_version_is_re_registered(
+    sandbox: Sandbox, script: Path
+) -> None:
+    """
+    Scenario: A registration at an older version is moved to the pin
+        Given a box whose chrome-devtools MCP server runs chrome-devtools-mcp@0.0.1
+        When the script plans chrome-devtools-mcp
+        Then it plans to register it again
+    """
+    (sandbox.home / ".claude.json").write_text(
+        '{"mcpServers": {"chrome-devtools": {"args": ["-y", "chrome-devtools-mcp@0.0.1"]}}}\n'
+    )
+    result = run(sandbox, script, "--dry-run", "--only", "chrome-devtools-mcp")
+    assert result.returncode == 0, result.stderr
+    assert re.search(r"^chrome-devtools-mcp\s+-\s+planned", result.stdout, re.MULTILINE)
 
 
 @pytest.mark.parametrize("script", (SETUP, SETUP_ARCH), ids=lambda p: p.name)

@@ -8,7 +8,7 @@
 #     node       nvm · node · npm · bun · yarn · pnpm
 #     python     uv · python3 (+ pip, venv) · the-loop · poetry
 #     system     go · gh · podman · shellcheck · tmux · ttyd
-#     agents     claude · the-loop (claude plugin) · codex · cursor
+#     agents     claude · the-loop (claude plugin) · chrome-devtools-mcp · codex · cursor
 #     editor     vscode (VS Code; optional)
 #
 # and then configures it: ~/.vimrc and ~/.zshrc, a managed PATH/env block in ~/.zshrc,
@@ -65,6 +65,8 @@ set -euo pipefail
 
 NVM_TAG="v0.40.6"
 PYTHON_MIN_MINOR=11
+# chrome-devtools-mcp: https://www.npmjs.com/package/chrome-devtools-mcp
+CHROME_DEVTOOLS_MCP_VERSION="1.16.0"
 
 NVM_INSTALLER_URL="https://raw.githubusercontent.com/nvm-sh/nvm/${NVM_TAG}/install.sh"
 HOMEBREW_INSTALLER_URL="https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh"
@@ -78,13 +80,13 @@ OH_MY_ZSH_INSTALLER_URL="https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/maste
 # pacman. nvm provides node, node brings npm; uv
 # installs the-loop; poetry's installer needs python3; the-loop's claude plugin needs
 # claude.
-TOOLS="homebrew zsh wget curl vim build-tools oh-my-zsh nvm node npm bun yarn pnpm uv python3 the-loop poetry go gh podman shellcheck tmux ttyd claude the-loop-plugin codex cursor vscode"
+TOOLS="homebrew zsh wget curl vim build-tools oh-my-zsh nvm node npm bun yarn pnpm uv python3 the-loop poetry go gh podman shellcheck tmux ttyd claude the-loop-plugin chrome-devtools-mcp codex cursor vscode"
 
 # Nice-to-haves: a failed install is reported in the summary and the run goes on, rather
 # than aborting a provision that is otherwise fine.
-OPTIONAL_TOOLS="yarn pnpm the-loop-plugin codex cursor vscode"
+OPTIONAL_TOOLS="yarn pnpm the-loop-plugin chrome-devtools-mcp codex cursor vscode"
 
-readonly NVM_TAG PYTHON_MIN_MINOR
+readonly NVM_TAG PYTHON_MIN_MINOR CHROME_DEVTOOLS_MCP_VERSION
 readonly NVM_INSTALLER_URL HOMEBREW_INSTALLER_URL POETRY_INSTALLER_URL
 readonly CLAUDE_INSTALLER_URL CURSOR_INSTALLER_URL OH_MY_ZSH_INSTALLER_URL
 readonly TOOLS OPTIONAL_TOOLS
@@ -462,6 +464,12 @@ detect_the_loop() {
     grep -q "name = \"the-loopy-one\", specifier = \"==${THE_LOOP_VERSION}\"" "${receipt}" 2>/dev/null
 }
 
+# Registered at the pinned version: a box on another version counts as missing, and is
+# re-registered at the pin.
+detect_chrome_devtools_mcp() {
+    grep -qF "chrome-devtools-mcp@${CHROME_DEVTOOLS_MCP_VERSION}" "${HOME}/.claude.json" 2>/dev/null
+}
+
 detect_the_loop_plugin() {
     grep -qF '"the-loop@the-loop"' "${HOME}/.claude/plugins/installed_plugins.json" 2>/dev/null
 }
@@ -494,6 +502,7 @@ version_yarn() { yarn --version 2>/dev/null || printf 'unknown'; }
 version_pnpm() { pnpm --version 2>/dev/null || printf 'unknown'; }
 version_the_loop() { version_of the-loop --version; }
 version_the_loop_plugin() { printf 'user scope'; }
+version_chrome_devtools_mcp() { printf '%s' "${CHROME_DEVTOOLS_MCP_VERSION}"; }
 version_poetry() { version_of poetry --version; }
 # Never `go version`: any go command writes telemetry under ~/.config/go, and detection
 # must leave the disk alone. Homebrew knows the version it installed.
@@ -692,6 +701,17 @@ install_the_loop_plugin() {
     have claude || die "cannot install the-loop plugin: claude is not available"
     claude plugin marketplace add MadaraUchiha-314/the-loop >/dev/null 2>&1 || true
     claude plugin install the-loop@the-loop --scope user
+}
+
+# Chrome DevTools MCP server, registered for every claude session on this box (user
+# scope). npx fetches the pinned package when a session first starts the server; it
+# drives a Chrome or Chromium that is already installed and does not install one.
+# Removing first replaces a registration at another version.
+install_chrome_devtools_mcp() {
+    have claude || die "cannot register chrome-devtools-mcp: claude is not available"
+    have npx || die "cannot register chrome-devtools-mcp: npx (node) is not available"
+    claude mcp remove --scope user chrome-devtools >/dev/null 2>&1 || true
+    claude mcp add --scope user chrome-devtools -- npx -y "chrome-devtools-mcp@${CHROME_DEVTOOLS_MCP_VERSION}"
 }
 
 # OpenAI's Codex CLI. Homebrew ships it as a cask (a prebuilt binary), not a formula.
@@ -953,10 +973,10 @@ configure() {
 }
 
 print_summary() {
-    printf '\n%-16s %-32s %s\n' "TOOL" "VERSION" "STATUS"
+    printf '\n%-20s %-32s %s\n' "TOOL" "VERSION" "STATUS"
     printf '%s' "${SUMMARY}" | while IFS='|' read -r tool version status; do
         [ -n "${tool}" ] || continue
-        printf '%-16s %-32s %s\n' "${tool}" "${version}" "${status}"
+        printf '%-20s %-32s %s\n' "${tool}" "${version}" "${status}"
     done
 }
 
