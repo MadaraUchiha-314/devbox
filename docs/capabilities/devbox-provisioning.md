@@ -7,15 +7,15 @@
 Two scripts clone the owner's laptop setup onto a machine — a remote cloud workspace or
 a fresh laptop — in one command. They install the toolchain:
 
-| Group  | Tools                                                                                                             |
-|--------|-------------------------------------------------------------------------------------------------------------------|
-| brew   | Homebrew (`setup-mac.sh` only, first)                                                                             |
-| shell  | zsh, oh-my-zsh, wget, curl, build tools                                                                           |
-| node   | nvm, node, npm, bun, yarn, pnpm                                                                                   |
-| python | uv, python3 (+ pip), the-loop (CLI), poetry                                                                       |
-| system | go, gh, podman, shellcheck, tmux, ttyd                                                                            |
-| agents | claude, the-loop (claude plugin), claude plugins (caveman, ponytail), chrome-devtools-mcp, archify, codex, cursor |
-| editor | vscode                                                                                                            |
+| Group  | Tools                                                                                                                          |
+|--------|--------------------------------------------------------------------------------------------------------------------------------|
+| brew   | Homebrew (`setup-mac.sh` only, first)                                                                                          |
+| shell  | zsh, oh-my-zsh, wget, curl, build tools                                                                                        |
+| node   | nvm, node, npm, bun, yarn, pnpm                                                                                                |
+| python | uv, python3 (+ pip), the-loop (CLI), poetry                                                                                    |
+| system | go, gh, podman, shellcheck, tmux, ttyd                                                                                         |
+| agents | claude, the-loop (claude plugin), claude plugins (caveman, ponytail), caveman-cli, chrome-devtools-mcp, archify, codex, cursor |
+| editor | vscode                                                                                                                         |
 
 and then configure the box: `~/.vimrc`, `~/.zshrc` with a managed PATH/env block, zsh as
 the login shell, `/workspace` with the `<host>/<org>/<repo>` clone layout (`clone_repo`),
@@ -56,6 +56,12 @@ as `SKILLS_CLI_VERSION`, copies its `archify` and `archify-pr` skills into
 the plugins nor the archify skills are pinned: each installs its source's current
 release.
 
+caveman-cli is optional. Plugin installs skip the packages of a plugin locked with pnpm
+or yarn, so caveman's only dependency, `@caveman-ai/cli`, never arrives with the plugin,
+and the skills that call `caveman` (cloud, learn, setup, discover) fail. The scripts
+install it with npm at `CAVEMAN_CLI_VERSION` (kept at the plugin's version) and link
+`caveman` into `~/.local/bin`; it counts as installed only at that version.
+
 They share a user interface, a tool registry (`TOOLS`, in the same order, except that
 `setup-mac.sh` puts `homebrew` first), the same
 `main`, the same `~/.zshrc` markers and a summary table; they differ only in where a tool
@@ -84,7 +90,7 @@ is the one introduced in issue-2.
   usage to stderr and exit `2` without installing anything.
 - WHEN a required tool is missing after its installer reported success THEN the system
   SHALL exit non-zero naming that tool. yarn, pnpm, the-loop plugin, claude-plugins,
-  chrome-devtools-mcp, archify, codex, cursor and vscode are optional: a failure is reported in the summary and the run continues.
+  caveman-cli, chrome-devtools-mcp, archify, codex, cursor and vscode are optional: a failure is reported in the summary and the run continues.
 - WHEN nothing was installed THEN the system SHALL say the box is already provisioned
   rather than asking the operator to open a new shell.
 - The system SHALL write `~/.vimrc`, create `~/.zshrc` if absent, and keep every PATH/env
@@ -165,6 +171,7 @@ manifest, the latest the-loop is installed.
 | `VSCODE_VERSION`              | `1.150.0`     | Microsoft `.deb` (`update.code.visualstudio.com`), Debian only   |
 | `CHROME_DEVTOOLS_MCP_VERSION` | `1.16.0`      | npm package `npx` runs; every script                             |
 | `SKILLS_CLI_VERSION`          | `1.10.1`      | the `skills` CLI that installs archify; every script             |
+| `CAVEMAN_CLI_VERSION`         | `5.1.0`       | npm `@caveman-ai/cli`, kept at the caveman plugin's version      |
 | `PYTHON_VERSION`              | `3.13`        | uv fallback only; pinned minor, patch floats                     |
 | node                          | —             | deliberately unpinned (`nvm install --lts`)                      |
 
@@ -202,3 +209,4 @@ Pointers, not copies:
 | —         | Added tmux (required: the-loop's poller exits without it, and it had been missing since the gist merge), VS Code (optional) to every script, and Homebrew as `setup-mac.sh`'s first, explicit tool                                                                                                                                                      | —                                                                                          |
 | —         | Added chrome-devtools-mcp (optional): the Chrome DevTools MCP server, registered at user scope at a pinned version, in every script                                                                                                                                                                                                                     | —                                                                                          |
 | —         | Added claude-plugins (caveman and ponytail, user scope) and archify (Agent Skill, user skills directory), both optional, in every script                                                                                                                                                                                                                | —                                                                                          |
+| —         | Added caveman-cli (optional): caveman's `caveman` command from npm at a pinned version, linked into `~/.local/bin`, because plugin installs skip a pnpm-locked plugin's packages                                                                                                                                                                        | —                                                                                          |

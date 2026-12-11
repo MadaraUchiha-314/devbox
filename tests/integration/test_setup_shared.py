@@ -20,11 +20,13 @@ from pathlib import Path
 import pytest
 from conftest import (
     BASH,
+    CAVEMAN_CLI_VERSION,
     CHROME_DEVTOOLS_MCP_VERSION,
     REPO_ROOT,
     SKILLS_CLI_VERSION,
     THE_LOOP_VERSION,
     Sandbox,
+    install_caveman_cli,
 )
 
 SETUP = REPO_ROOT / "scripts" / "setup.sh"
@@ -451,6 +453,56 @@ def test_claude_plugins_are_installed_at_user_scope(
     assert re.search(
         r"^claude-plugins\s+caveman, ponytail\s+installed", result.stdout, re.MULTILINE
     ), result.stdout
+
+
+@by_script
+def test_caveman_cli_is_installed_from_npm_at_the_pin_and_linked(
+    sandbox: Sandbox, script: Path
+) -> None:
+    """
+    Scenario: caveman's command-line tool is installed where every shell finds it
+        Given node and npm, but no caveman command
+        When the script is run with --only caveman-cli
+        Then npm installs @caveman-ai/cli at the pin, and caveman is linked into ~/.local/bin
+    """
+    npm_log = sandbox.root / "npm.log"
+    prefix = sandbox.root / "npm-global"
+    package = prefix / "lib" / "node_modules" / "@caveman-ai" / "cli"
+    chmod = shutil.which("chmod")  # resolved outside the sandbox, which has none
+    sandbox.script_stub(
+        "npm",
+        "#!/bin/sh\n"
+        f'printf "%s\\n" "$*" >> {npm_log}\n'
+        f'if [ "$1" = prefix ]; then echo {prefix}; exit 0; fi\n'
+        f"mkdir -p {prefix}/bin {package}\n"
+        f"printf '#!/bin/sh\\n' > {prefix}/bin/caveman\n"
+        f"{chmod} +x {prefix}/bin/caveman\n"
+        f'printf \'{{"version": "{CAVEMAN_CLI_VERSION}"}}\\n\' > {package}/package.json\n',
+    )
+    result = run(sandbox, script, "--only", "caveman-cli")
+    assert result.returncode == 0, result.stderr
+    assert f"install -g @caveman-ai/cli@{CAVEMAN_CLI_VERSION}" in (
+        npm_log.read_text().splitlines()
+    )
+    linked = sandbox.home / ".local" / "bin" / "caveman"
+    assert linked.resolve() == (prefix / "bin" / "caveman").resolve()
+    assert re.search(
+        rf"^caveman-cli\s+{re.escape(CAVEMAN_CLI_VERSION)}\s+installed",
+        result.stdout,
+        re.MULTILINE,
+    ), result.stdout
+
+
+@by_script
+def test_caveman_cli_at_another_version_is_reinstalled(
+    sandbox: Sandbox, script: Path
+) -> None:
+    install_caveman_cli(
+        sandbox.root / "npm-global", sandbox.home / ".local" / "bin", "0.0.1"
+    )
+    result = run(sandbox, script, "--dry-run", "--only", "caveman-cli")
+    assert result.returncode == 0, result.stderr
+    assert re.search(r"^caveman-cli\s+-\s+planned", result.stdout, re.MULTILINE)
 
 
 @by_script

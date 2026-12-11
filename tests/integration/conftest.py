@@ -29,7 +29,7 @@ SCRIPT = REPO_ROOT / "scripts" / "setup.sh"
 #: itself a design constraint: a new entry here means a script grew a dependency, which
 #: is a thing to notice in review rather than discover on a bare machine. Everything
 #: past `uname` is POSIX coreutils/grep/sed, used to write ~/.vimrc, ~/.zshrc and its
-#: managed block.
+#: managed block; `readlink` finds the npm install behind the caveman link.
 SANDBOX_UTILS = (
     "id",
     "curl",
@@ -47,6 +47,7 @@ SANDBOX_UTILS = (
     "ln",
     "cut",
     "chown",
+    "readlink",
 )
 
 #: Resolved once against the *real* PATH, before any sandboxing.
@@ -65,10 +66,33 @@ CHROME_DEVTOOLS_MCP_VERSION = re.search(
 ).group(1)  # type: ignore[union-attr]
 
 
+#: The caveman CLI's pin, read from setup.sh.
+CAVEMAN_CLI_VERSION = re.search(
+    r'^CAVEMAN_CLI_VERSION="([^"]+)"$', SCRIPT.read_text(), re.MULTILINE
+).group(1)  # type: ignore[union-attr]
+
 #: The skills CLI's pin (archify's installer), read from setup.sh.
 SKILLS_CLI_VERSION = re.search(
     r'^SKILLS_CLI_VERSION="([^"]+)"$', SCRIPT.read_text(), re.MULTILINE
 ).group(1)  # type: ignore[union-attr]
+
+
+def install_caveman_cli(prefix: Path, local_bin: Path, version: str) -> None:
+    """Lay out an npm global install of @caveman-ai/cli and its ~/.local/bin link."""
+    package = prefix / "lib" / "node_modules" / "@caveman-ai" / "cli"
+    package.mkdir(parents=True, exist_ok=True)
+    (package / "package.json").write_text(
+        f'{{\n  "name": "@caveman-ai/cli",\n  "version": "{version}"\n}}\n'
+    )
+    binary = prefix / "bin" / "caveman"
+    binary.parent.mkdir(parents=True, exist_ok=True)
+    binary.write_text("#!/bin/sh\n")
+    binary.chmod(0o755)
+    local_bin.mkdir(parents=True, exist_ok=True)
+    link = local_bin / "caveman"
+    if link.is_symlink() or link.exists():
+        link.unlink()
+    link.symlink_to(binary)
 
 
 @dataclass
@@ -167,6 +191,7 @@ class Sandbox:
             '{"plugins": {"the-loop@the-loop": [], "caveman@caveman": [], '
             '"ponytail@ponytail": []}}'
         )
+        install_caveman_cli(self.root / "npm-global", local_bin, CAVEMAN_CLI_VERSION)
         for skill in ("archify", "archify-pr"):
             skill_dir = self.home / ".claude" / "skills" / skill
             skill_dir.mkdir(parents=True, exist_ok=True)

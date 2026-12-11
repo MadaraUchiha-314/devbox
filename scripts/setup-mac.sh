@@ -9,7 +9,7 @@
 #     python     uv · python3 (+ pip, venv) · the-loop · poetry
 #     system     go · gh · podman · shellcheck · tmux · ttyd
 #     agents     claude · the-loop (claude plugin) · claude plugins (caveman, ponytail) ·
-#                chrome-devtools-mcp · archify (skill) · codex · cursor
+#                caveman-cli · chrome-devtools-mcp · archify (skill) · codex · cursor
 #     editor     vscode (VS Code; optional)
 #
 # and then configures it: ~/.vimrc and ~/.zshrc, a managed PATH/env block in ~/.zshrc,
@@ -83,6 +83,13 @@ SKILLS_CLI_VERSION="1.10.1"
 ARCHIFY_SOURCE="https://archify.si"
 readonly CLAUDE_PLUGINS SKILLS_CLI_VERSION ARCHIFY_SOURCE
 
+# The `caveman` command (npm @caveman-ai/cli). caveman's plugin lists it as a dependency,
+# but plugin installs skip a pnpm-locked plugin's packages, and its cloud, learn, setup
+# and discover skills call `caveman` from PATH. Keep this at the installed plugin's
+# version: https://www.npmjs.com/package/@caveman-ai/cli
+CAVEMAN_CLI_VERSION="5.1.0"
+readonly CAVEMAN_CLI_VERSION
+
 NVM_INSTALLER_URL="https://raw.githubusercontent.com/nvm-sh/nvm/${NVM_TAG}/install.sh"
 HOMEBREW_INSTALLER_URL="https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh"
 POETRY_INSTALLER_URL="https://install.python-poetry.org"
@@ -95,11 +102,11 @@ OH_MY_ZSH_INSTALLER_URL="https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/maste
 # pacman. nvm provides node, node brings npm; uv
 # installs the-loop; poetry's installer needs python3; the-loop's claude plugin needs
 # claude.
-TOOLS="homebrew zsh wget curl vim build-tools oh-my-zsh nvm node npm bun yarn pnpm uv python3 the-loop poetry go gh podman shellcheck tmux ttyd claude the-loop-plugin claude-plugins chrome-devtools-mcp archify codex cursor vscode"
+TOOLS="homebrew zsh wget curl vim build-tools oh-my-zsh nvm node npm bun yarn pnpm uv python3 the-loop poetry go gh podman shellcheck tmux ttyd claude the-loop-plugin claude-plugins caveman-cli chrome-devtools-mcp archify codex cursor vscode"
 
 # Nice-to-haves: a failed install is reported in the summary and the run goes on, rather
 # than aborting a provision that is otherwise fine.
-OPTIONAL_TOOLS="yarn pnpm the-loop-plugin claude-plugins chrome-devtools-mcp archify codex cursor vscode"
+OPTIONAL_TOOLS="yarn pnpm the-loop-plugin claude-plugins caveman-cli chrome-devtools-mcp archify codex cursor vscode"
 
 readonly NVM_TAG PYTHON_MIN_MINOR CHROME_DEVTOOLS_MCP_VERSION
 readonly NVM_INSTALLER_URL HOMEBREW_INSTALLER_URL POETRY_INSTALLER_URL
@@ -493,6 +500,16 @@ detect_claude_plugins() {
     done
 }
 
+# Linked into ~/.local/bin, at the pinned version: the link points at npm's global bin,
+# and the package's manifest sits beside it under lib/node_modules.
+detect_caveman_cli() {
+    local link="${HOME}/.local/bin/caveman" target
+    [ -x "${link}" ] || return 1
+    target="$(readlink "${link}")" || return 1
+    grep -qF "\"version\": \"${CAVEMAN_CLI_VERSION}\"" \
+        "$(dirname "${target}")/../lib/node_modules/@caveman-ai/cli/package.json" 2>/dev/null
+}
+
 # Where the skills CLI puts a global Claude Code skill: $CLAUDE_CONFIG_DIR, else ~/.claude.
 claude_skills_dir() { printf '%s/skills' "${CLAUDE_CONFIG_DIR:-${HOME}/.claude}"; }
 
@@ -539,6 +556,7 @@ version_claude_plugins() {
     done
     printf '%s' "${names}"
 }
+version_caveman_cli() { printf '%s' "${CAVEMAN_CLI_VERSION}"; }
 # The skill's own frontmatter carries no version, so report where it lives.
 version_archify() { printf 'user skills'; }
 version_chrome_devtools_mcp() { printf '%s' "${CHROME_DEVTOOLS_MCP_VERSION}"; }
@@ -668,6 +686,18 @@ install_bun() { brew_install oven-sh/bun/bun; }
 # corepack up to 24; from 25 on it does not, so on a current LTS it is installed once
 # with npm and linked into ~/.local/bin, next to the node symlinks, so later shells and
 # --only runs find it.
+# npm_install_global <package> <bin> — npm's global bin is nvm's, which only interactive
+# shells put on PATH, so the binary is also linked into ~/.local/bin.
+npm_install_global() {
+    have npm || die "cannot install $1: npm is not available"
+    npm install -g "$1"
+    local prefix
+    prefix="$(npm prefix -g)" || die "cannot find npm's global prefix"
+    [ -x "${prefix}/bin/$2" ] || die "npm installed $1, but ${prefix}/bin/$2 is not there"
+    mkdir -p "${HOME}/.local/bin"
+    ln -sfn "${prefix}/bin/$2" "${HOME}/.local/bin/$2"
+}
+
 ensure_corepack() {
     have corepack && return 0
     have npm || die "cannot install corepack: npm is not available"
@@ -759,6 +789,10 @@ install_claude_plugins() {
     done
     [ -z "${failed}" ] || die "could not install claude plugins:${failed}"
 }
+
+# caveman's command-line tool, from npm at the pin and linked into ~/.local/bin, so hooks,
+# the-loop's sessions and other non-interactive shells find it too.
+install_caveman_cli() { npm_install_global "@caveman-ai/cli@${CAVEMAN_CLI_VERSION}" caveman; }
 
 # archify's skills, copied (not symlinked) into the user skills directory for Claude Code
 # alone, with the install the vendor documents for an unattended run.
