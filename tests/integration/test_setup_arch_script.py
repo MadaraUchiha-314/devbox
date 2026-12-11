@@ -42,7 +42,9 @@ PACKAGES = {
     "gh": "github-cli",
     "podman": "podman",
     "shellcheck": "shellcheck",
+    "tmux": "tmux",
     "ttyd": "ttyd",
+    "vscode": "code",
 }
 
 #: What Arch does not package, and so is the only thing fetched from a vendor.

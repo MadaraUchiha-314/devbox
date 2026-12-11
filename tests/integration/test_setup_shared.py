@@ -90,10 +90,15 @@ def test_editions_provision_the_same_tools_in_the_same_order(edition: Path) -> N
     Scenario: An edition differs in where tools come from, never in which
         Given setup.sh and an edition (Arch, macOS)
         When their TOOLS lists and main() bodies are compared
-        Then they are identical
+        Then they are identical, except that macOS installs Homebrew first
     """
     tools = re.compile(r'^TOOLS="([^"]+)"', re.MULTILINE)
-    assert tools.findall(SETUP.read_text()) == tools.findall(edition.read_text())
+    expected = tools.findall(SETUP.read_text())[0].split()
+    actual = tools.findall(edition.read_text())[0].split()
+    if edition == SETUP_MAC:
+        assert actual[0] == "homebrew"
+        actual = actual[1:]
+    assert actual == expected
     assert main_steps(SETUP) == main_steps(edition)
 
 

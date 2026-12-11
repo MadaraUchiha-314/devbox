@@ -37,6 +37,7 @@ ALLOWED_HOSTS = {
     "go.dev",  # go — version-pinned release tarball
     "github.com",  # ttyd — version-pinned release binary
     "cli.github.com",  # gh — apt keyring and repository
+    "update.code.visualstudio.com",  # vscode — version-pinned .deb
 }
 
 URL_RE = re.compile(r"""https?://[^\s"'`)]+""")
@@ -114,7 +115,7 @@ def test_installer_urls_are_version_pinned(script_source: str) -> None:
     Scenario: A compromised "latest" cannot silently change what executes
         Given the script source
         When the pin constants are read
-        Then nvm, uv, go and ttyd are pinned to an exact version and bun pins the
+        Then nvm, uv, go, ttyd and vscode are pinned to an exact version and bun pins the
             version it installs (the-loop's version lives in .the-loop/manifest.yaml)
     """
     assert re.search(r'^NVM_TAG="v\d+\.\d+\.\d+"$', script_source, re.MULTILINE), (
@@ -126,7 +127,7 @@ def test_installer_urls_are_version_pinned(script_source: str) -> None:
     assert re.search(
         r'^BUN_VERSION="bun-v\d+\.\d+\.\d+"$', script_source, re.MULTILINE
     ), "BUN_VERSION unpinned"
-    for pin in ("GO_VERSION", "TTYD_VERSION"):
+    for pin in ("GO_VERSION", "TTYD_VERSION", "VSCODE_VERSION"):
         assert re.search(rf'^{pin}="\d+\.\d+\.\d+"$', script_source, re.MULTILINE), (
             f"{pin} unpinned"
         )
@@ -136,6 +137,7 @@ def test_installer_urls_are_version_pinned(script_source: str) -> None:
         "UV_VERSION",
         "GO_VERSION",
         "TTYD_VERSION",
+        "VSCODE_VERSION",
     ):
         assert script_source.count("${" + pin + "}") >= 1, f"{pin} is never used"
 

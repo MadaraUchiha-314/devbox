@@ -6,8 +6,9 @@
 #     shell      zsh · oh-my-zsh · wget · curl · vim · build tools
 #     node       nvm · node · npm · bun · yarn · pnpm
 #     python     uv · python3 (+ pip, venv) · the-loop · poetry
-#     system     go · gh · podman · shellcheck · ttyd
+#     system     go · gh · podman · shellcheck · tmux · ttyd
 #     agents     claude · the-loop (claude plugin) · codex · cursor
+#     editor     vscode (VS Code; optional)
 #
 # and then configures it: ~/.vimrc and ~/.zshrc, a managed PATH/env block in ~/.zshrc,
 # /workspace with the <host>/<org>/<repo> clone layout, claude's temp dir on disk
@@ -47,6 +48,7 @@ set -euo pipefail
 #   bun       https://github.com/oven-sh/bun/releases
 #   go        https://go.dev/dl/
 #   ttyd      https://github.com/tsl0922/ttyd/releases
+#   vscode    https://code.visualstudio.com/updates (versions: update.code.visualstudio.com/api/releases/stable)
 #
 # the-loop's version is not set here: see THE_LOOP_VERSION below.
 #
@@ -60,6 +62,7 @@ UV_VERSION="0.12.0"
 BUN_VERSION="bun-v1.3.14"
 GO_VERSION="1.22.5"
 TTYD_VERSION="1.7.7"
+VSCODE_VERSION="1.150.0"
 PYTHON_VERSION="3.13"
 PYTHON_MIN_MINOR=11
 
@@ -73,21 +76,23 @@ OH_MY_ZSH_INSTALLER_URL="https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/maste
 GO_DOWNLOAD_URL="https://go.dev/dl"
 TTYD_DOWNLOAD_URL="https://github.com/tsl0922/ttyd/releases/download/${TTYD_VERSION}"
 GH_KEYRING_URL="https://cli.github.com/packages/githubcli-archive-keyring.gpg"
+VSCODE_DOWNLOAD_URL="https://update.code.visualstudio.com/${VSCODE_VERSION}"
 
 # Dependency order: nvm provides node, node brings npm (and corepack, for yarn/pnpm); uv
 # provides python3 when the system has none, and installs the-loop; poetry's installer
 # needs python3; the-loop's claude plugin needs claude.
-TOOLS="zsh wget curl vim build-tools oh-my-zsh nvm node npm bun yarn pnpm uv python3 the-loop poetry go gh podman shellcheck ttyd claude the-loop-plugin codex cursor"
+TOOLS="zsh wget curl vim build-tools oh-my-zsh nvm node npm bun yarn pnpm uv python3 the-loop poetry go gh podman shellcheck tmux ttyd claude the-loop-plugin codex cursor vscode"
 
 # Nice-to-haves: a failed install is reported in the summary and the run goes on, rather
 # than aborting a provision that is otherwise fine.
-OPTIONAL_TOOLS="yarn pnpm the-loop-plugin codex cursor"
+OPTIONAL_TOOLS="yarn pnpm the-loop-plugin codex cursor vscode"
 
-readonly NVM_TAG UV_VERSION BUN_VERSION GO_VERSION TTYD_VERSION
+readonly NVM_TAG UV_VERSION BUN_VERSION GO_VERSION TTYD_VERSION VSCODE_VERSION
 readonly PYTHON_VERSION PYTHON_MIN_MINOR
 readonly NVM_INSTALLER_URL UV_INSTALLER_URL BUN_INSTALLER_URL POETRY_INSTALLER_URL
 readonly CLAUDE_INSTALLER_URL CURSOR_INSTALLER_URL OH_MY_ZSH_INSTALLER_URL
-readonly GO_DOWNLOAD_URL TTYD_DOWNLOAD_URL GH_KEYRING_URL TOOLS OPTIONAL_TOOLS
+readonly GO_DOWNLOAD_URL TTYD_DOWNLOAD_URL GH_KEYRING_URL VSCODE_DOWNLOAD_URL
+readonly TOOLS OPTIONAL_TOOLS
 
 # --- Environment ----------------------------------------------------------------------
 #
@@ -399,10 +404,12 @@ detect_go() { have go; }
 detect_gh() { have gh; }
 detect_podman() { have podman; }
 detect_shellcheck() { have shellcheck; }
+detect_tmux() { have tmux; }
 detect_ttyd() { have ttyd; }
 detect_claude() { have claude; }
 detect_cursor() { have cursor-agent; }
 detect_codex() { have codex; }
+detect_vscode() { have code; }
 
 # nvm is a shell function, not a binary — it is never on PATH, so look for its script.
 detect_nvm() { [ -s "${NVM_DIR}/nvm.sh" ]; }
@@ -479,10 +486,13 @@ version_go() {
 version_gh() { version_of gh --version; }
 version_podman() { version_of podman --version; }
 version_shellcheck() { version_of shellcheck --version; }
+version_tmux() { version_of tmux -V; }
 version_ttyd() { version_of ttyd --version; }
 version_claude() { version_of claude --version; }
 version_cursor() { version_of cursor-agent --version; }
 version_codex() { version_of codex --version; }
+# `code --version` prints the version, then the commit and the architecture.
+version_vscode() { version_of code --version; }
 
 # `uv --version` prints "uv 0.12.0", and older builds append a commit and date —
 # report just the number, like every other tool.
@@ -685,6 +695,9 @@ install_podman() { system_install podman; }
 # Lints scripts/*.sh per CLAUDE.md.
 install_shellcheck() { system_install shellcheck; }
 
+# tmux — the-loop's only session runner: its poller will not start without it.
+install_tmux() { system_install tmux; }
+
 # ttyd — share a terminal over the web. Not carried by the apt mirrors, so the upstream
 # static build goes into /usr/local/bin; Homebrew has it on macOS.
 install_ttyd() {
@@ -716,6 +729,26 @@ install_the_loop_plugin() {
 install_codex() { npm_install_global @openai/codex codex; }
 
 install_cursor() { fetch_and_run "${CURSOR_INSTALLER_URL}"; }
+
+# VS Code. On Debian/Ubuntu, Microsoft's pinned .deb, installed by apt so its
+# dependencies resolve; the package's own setup also adds Microsoft's apt repository,
+# which `apt upgrade` then keeps current. On macOS, Homebrew's cask.
+install_vscode() {
+    if [ "$(uname -s)" = "Darwin" ]; then
+        system_install code -- --cask visual-studio-code
+        return 0
+    fi
+    have apt-get || die "cannot install VS Code: no apt-get (on Arch, use scripts/setup-arch.sh)"
+    local arch deb
+    case "$(uname -m)" in
+        x86_64) arch="x64" ;;
+        aarch64 | arm64) arch="arm64" ;;
+        *) die "no VS Code build for $(uname -m)" ;;
+    esac
+    deb="$(fetch "${VSCODE_DOWNLOAD_URL}/linux-deb-${arch}/stable" code.deb)" || die "download failed"
+    apt_update_once
+    maybe_sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y "${deb}"
+}
 
 # --- Configuration --------------------------------------------------------------------
 

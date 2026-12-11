@@ -6,8 +6,9 @@
 #     shell      zsh · oh-my-zsh · wget · curl · vim · build tools
 #     node       nvm · node · npm · bun · yarn · pnpm
 #     python     uv · python3 (+ pip) · the-loop · poetry
-#     system     go · gh · podman · shellcheck · ttyd
+#     system     go · gh · podman · shellcheck · tmux · ttyd
 #     agents     claude · the-loop (claude plugin) · codex · cursor
+#     editor     vscode (VS Code; optional)
 #
 # and then configures it: ~/.vimrc and ~/.zshrc, a managed PATH/env block in ~/.zshrc,
 # /workspace with the <host>/<org>/<repo> clone layout, claude's temp dir on disk
@@ -75,11 +76,11 @@ NVM_SYSTEM_INIT="/usr/share/nvm/init-nvm.sh"
 # Dependency order: nvm provides node, node brings npm (and corepack, for yarn/pnpm); uv
 # installs the-loop; poetry's installer needs python3; the-loop's claude plugin needs
 # claude.
-TOOLS="zsh wget curl vim build-tools oh-my-zsh nvm node npm bun yarn pnpm uv python3 the-loop poetry go gh podman shellcheck ttyd claude the-loop-plugin codex cursor"
+TOOLS="zsh wget curl vim build-tools oh-my-zsh nvm node npm bun yarn pnpm uv python3 the-loop poetry go gh podman shellcheck tmux ttyd claude the-loop-plugin codex cursor vscode"
 
 # Nice-to-haves: a failed install is reported in the summary and the run goes on, rather
 # than aborting a provision that is otherwise fine.
-OPTIONAL_TOOLS="yarn pnpm the-loop-plugin codex cursor"
+OPTIONAL_TOOLS="yarn pnpm the-loop-plugin codex cursor vscode"
 
 readonly PYTHON_MIN_MINOR
 readonly POETRY_INSTALLER_URL CLAUDE_INSTALLER_URL CURSOR_INSTALLER_URL OH_MY_ZSH_INSTALLER_URL
@@ -423,10 +424,12 @@ detect_go() { have go; }
 detect_gh() { have gh; }
 detect_podman() { have podman; }
 detect_shellcheck() { have shellcheck; }
+detect_tmux() { have tmux; }
 detect_ttyd() { have ttyd; }
 detect_claude() { have claude; }
 detect_cursor() { have cursor-agent; }
 detect_codex() { have codex; }
+detect_vscode() { have code; }
 
 # nvm is a shell function, not a binary — it is never on PATH, so look for its script.
 # Two places can hold it: $NVM_DIR for an nvm installed from upstream, and /usr/share/nvm
@@ -530,10 +533,13 @@ version_go() {
 version_gh() { version_of gh --version; }
 version_podman() { version_of podman --version; }
 version_shellcheck() { version_of shellcheck --version; }
+version_tmux() { version_of tmux -V; }
 version_ttyd() { version_of ttyd --version; }
 version_claude() { version_of claude --version; }
 version_cursor() { version_of cursor-agent --version; }
 version_codex() { version_of codex --version; }
+# `code --version` prints the version, then the commit and the architecture.
+version_vscode() { version_of code --version; }
 
 # `uv --version` prints "uv 0.12.0", and older builds append a commit and date —
 # report just the number, like every other tool.
@@ -701,6 +707,9 @@ install_podman() { pacman_install podman; }
 install_shellcheck() { pacman_install shellcheck; }
 
 # ttyd — share a terminal over the web.
+# tmux — the-loop's only session runner: its poller will not start without it.
+install_tmux() { pacman_install tmux; }
+
 install_ttyd() { pacman_install ttyd; }
 
 install_claude() { fetch_and_run "${CLAUDE_INSTALLER_URL}"; }
@@ -718,6 +727,10 @@ install_the_loop_plugin() {
 install_codex() { npm_install_global @openai/codex codex; }
 
 install_cursor() { fetch_and_run "${CURSOR_INSTALLER_URL}"; }
+
+# VS Code. Arch packages the open-source build (Code - OSS) as `code`; Microsoft's own
+# build, with its marketplace, is the AUR's visual-studio-code-bin.
+install_vscode() { pacman_install code; }
 
 # --- Configuration --------------------------------------------------------------------
 
