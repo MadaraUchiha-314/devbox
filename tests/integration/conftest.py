@@ -65,6 +65,12 @@ CHROME_DEVTOOLS_MCP_VERSION = re.search(
 ).group(1)  # type: ignore[union-attr]
 
 
+#: The skills CLI's pin (archify's installer), read from setup.sh.
+SKILLS_CLI_VERSION = re.search(
+    r'^SKILLS_CLI_VERSION="([^"]+)"$', SCRIPT.read_text(), re.MULTILINE
+).group(1)  # type: ignore[union-attr]
+
+
 @dataclass
 class Sandbox:
     """A throwaway machine: an isolated `PATH`, an isolated `HOME`."""
@@ -158,8 +164,13 @@ class Sandbox:
         plugins = self.home / ".claude" / "plugins"
         plugins.mkdir(parents=True, exist_ok=True)
         (plugins / "installed_plugins.json").write_text(
-            '{"plugins": {"the-loop@the-loop": []}}'
+            '{"plugins": {"the-loop@the-loop": [], "caveman@caveman": [], '
+            '"ponytail@ponytail": []}}'
         )
+        for skill in ("archify", "archify-pr"):
+            skill_dir = self.home / ".claude" / "skills" / skill
+            skill_dir.mkdir(parents=True, exist_ok=True)
+            (skill_dir / "SKILL.md").write_text(f"---\nname: {skill}\n---\n")
 
         # The Chrome DevTools MCP server, registered at the pin, as `claude mcp add` does.
         (self.home / ".claude.json").write_text(

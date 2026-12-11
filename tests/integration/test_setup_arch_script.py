@@ -53,6 +53,7 @@ ALLOWED_HOSTS = {
     "install.python-poetry.org",  # poetry
     "claude.ai",  # claude
     "cursor.com",  # cursor
+    "archify.si",  # archify skills (through the skills CLI)
 }
 
 URL_RE = re.compile(r"""https?://[^\s"'`)]+""")

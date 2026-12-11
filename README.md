@@ -6,7 +6,8 @@ My devbox!
 
 Clone this laptop's setup onto a machine — a cloud workspace or a fresh laptop — in one
 command. It installs zsh + oh-my-zsh, vim, nvm/node/npm, bun, yarn, pnpm, uv, python3,
-the-loop, poetry, go, gh, podman, shellcheck, tmux, ttyd, claude, the Chrome DevTools MCP server, codex, cursor and
+the-loop, poetry, go, gh, podman, shellcheck, tmux, ttyd, claude, the caveman and ponytail plugins, the archify skill, the
+Chrome DevTools MCP server, codex, cursor and
 VS Code
 (plus Homebrew itself on a Mac), then writes
 `~/.vimrc` and `~/.zshrc`, creates `/workspace`, points Claude Code's temp dir at

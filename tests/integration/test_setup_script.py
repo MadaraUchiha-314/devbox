@@ -38,6 +38,7 @@ ALLOWED_HOSTS = {
     "github.com",  # ttyd — version-pinned release binary
     "cli.github.com",  # gh — apt keyring and repository
     "update.code.visualstudio.com",  # vscode — version-pinned .deb
+    "archify.si",  # archify — skills source, installed by the pinned skills CLI
 }
 
 URL_RE = re.compile(r"""https?://[^\s"'`)]+""")

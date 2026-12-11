@@ -7,7 +7,8 @@
 #     node       nvm · node · npm · bun · yarn · pnpm
 #     python     uv · python3 (+ pip) · the-loop · poetry
 #     system     go · gh · podman · shellcheck · tmux · ttyd
-#     agents     claude · the-loop (claude plugin) · chrome-devtools-mcp · codex · cursor
+#     agents     claude · the-loop (claude plugin) · claude plugins (caveman, ponytail) ·
+#                chrome-devtools-mcp · archify (skill) · codex · cursor
 #     editor     vscode (VS Code; optional)
 #
 # and then configures it: ~/.vimrc and ~/.zshrc, a managed PATH/env block in ~/.zshrc,
@@ -59,6 +60,20 @@ PYTHON_MIN_MINOR=11
 # chrome-devtools-mcp: https://www.npmjs.com/package/chrome-devtools-mcp
 CHROME_DEVTOOLS_MCP_VERSION="1.16.0"
 
+# Third-party Claude Code plugins, installed at user scope: <plugin>@<marketplace>=<repo>,
+# where <repo> is the marketplace's GitHub owner/repo. Each plugin installs at whatever
+# its repository holds; nothing here pins it. To add one, add an entry.
+CLAUDE_PLUGINS="caveman@caveman=JuliusBrussee/caveman ponytail@ponytail=DietrichGebert/ponytail"
+
+# archify is an Agent Skill, not a plugin: the vendor's `skills` CLI (pinned here) copies
+# its two skills, archify and archify-pr, into Claude Code's user skills directory. The
+# skills themselves come from the vendor's current release.
+#   skills    https://www.npmjs.com/package/skills
+#   archify   https://github.com/tt-a1i/archify
+SKILLS_CLI_VERSION="1.10.1"
+ARCHIFY_SOURCE="https://archify.si"
+readonly CLAUDE_PLUGINS SKILLS_CLI_VERSION ARCHIFY_SOURCE
+
 POETRY_INSTALLER_URL="https://install.python-poetry.org"
 CLAUDE_INSTALLER_URL="https://claude.ai/install.sh"
 CURSOR_INSTALLER_URL="https://cursor.com/install"
@@ -78,11 +93,11 @@ NVM_SYSTEM_INIT="/usr/share/nvm/init-nvm.sh"
 # Dependency order: nvm provides node, node brings npm (and corepack, for yarn/pnpm); uv
 # installs the-loop; poetry's installer needs python3; the-loop's claude plugin needs
 # claude.
-TOOLS="zsh wget curl vim build-tools oh-my-zsh nvm node npm bun yarn pnpm uv python3 the-loop poetry go gh podman shellcheck tmux ttyd claude the-loop-plugin chrome-devtools-mcp codex cursor vscode"
+TOOLS="zsh wget curl vim build-tools oh-my-zsh nvm node npm bun yarn pnpm uv python3 the-loop poetry go gh podman shellcheck tmux ttyd claude the-loop-plugin claude-plugins chrome-devtools-mcp archify codex cursor vscode"
 
 # Nice-to-haves: a failed install is reported in the summary and the run goes on, rather
 # than aborting a provision that is otherwise fine.
-OPTIONAL_TOOLS="yarn pnpm the-loop-plugin chrome-devtools-mcp codex cursor vscode"
+OPTIONAL_TOOLS="yarn pnpm the-loop-plugin claude-plugins chrome-devtools-mcp archify codex cursor vscode"
 
 readonly PYTHON_MIN_MINOR CHROME_DEVTOOLS_MCP_VERSION
 readonly POETRY_INSTALLER_URL CLAUDE_INSTALLER_URL CURSOR_INSTALLER_URL OH_MY_ZSH_INSTALLER_URL
@@ -501,6 +516,21 @@ detect_chrome_devtools_mcp() {
     grep -qF "chrome-devtools-mcp@${CHROME_DEVTOOLS_MCP_VERSION}" "${HOME}/.claude.json" 2>/dev/null
 }
 
+# Every plugin in CLAUDE_PLUGINS is installed (the installed-plugins registry names it).
+detect_claude_plugins() {
+    local entry
+    for entry in ${CLAUDE_PLUGINS}; do
+        grep -qF "\"${entry%%=*}\"" "${HOME}/.claude/plugins/installed_plugins.json" 2>/dev/null || return 1
+    done
+}
+
+# Where the skills CLI puts a global Claude Code skill: $CLAUDE_CONFIG_DIR, else ~/.claude.
+claude_skills_dir() { printf '%s/skills' "${CLAUDE_CONFIG_DIR:-${HOME}/.claude}"; }
+
+detect_archify() {
+    [ -f "$(claude_skills_dir)/archify/SKILL.md" ] && [ -f "$(claude_skills_dir)/archify-pr/SKILL.md" ]
+}
+
 detect_the_loop_plugin() {
     grep -qF '"the-loop@the-loop"' "${HOME}/.claude/plugins/installed_plugins.json" 2>/dev/null
 }
@@ -526,6 +556,15 @@ version_yarn() { yarn --version 2>/dev/null || printf 'unknown'; }
 version_pnpm() { pnpm --version 2>/dev/null || printf 'unknown'; }
 version_the_loop() { version_of the-loop --version; }
 version_the_loop_plugin() { printf 'user scope'; }
+version_claude_plugins() {
+    local entry names=""
+    for entry in ${CLAUDE_PLUGINS}; do
+        names="${names:+${names}, }${entry%%@*}"
+    done
+    printf '%s' "${names}"
+}
+# The skill's own frontmatter carries no version, so report where it lives.
+version_archify() { printf 'user skills'; }
 version_chrome_devtools_mcp() { printf '%s' "${CHROME_DEVTOOLS_MCP_VERSION}"; }
 version_poetry() { version_of poetry --version; }
 # Never `go version`: any go command writes telemetry under ~/.config/go, and detection
@@ -730,6 +769,32 @@ install_the_loop_plugin() {
     have claude || die "cannot install the-loop plugin: claude is not available"
     claude plugin marketplace add MadaraUchiha-314/the-loop >/dev/null 2>&1 || true
     claude plugin install the-loop@the-loop --scope user
+}
+
+# Third-party plugins (CLAUDE_PLUGINS), at user scope so every claude session on this box
+# loads them, like the-loop's plugin above. Each one already installed is left alone;
+# `marketplace add` is a no-op when the marketplace is known.
+install_claude_plugins() {
+    have claude || die "cannot install claude plugins: claude is not available"
+    local entry id repo failed=""
+    for entry in ${CLAUDE_PLUGINS}; do
+        id="${entry%%=*}"
+        repo="${entry#*=}"
+        if grep -qF "\"${id}\"" "${HOME}/.claude/plugins/installed_plugins.json" 2>/dev/null; then
+            continue
+        fi
+        claude plugin marketplace add "${repo}" >/dev/null 2>&1 || true
+        claude plugin install "${id}" --scope user || failed="${failed} ${id}"
+    done
+    [ -z "${failed}" ] || die "could not install claude plugins:${failed}"
+}
+
+# archify's skills, copied (not symlinked) into the user skills directory for Claude Code
+# alone, with the install the vendor documents for an unattended run.
+install_archify() {
+    have npx || die "cannot install archify: npx (node) is not available"
+    npx -y "skills@${SKILLS_CLI_VERSION}" add "${ARCHIFY_SOURCE}" \
+        --skill archify --skill archify-pr --agent claude-code --global --copy --yes
 }
 
 # Chrome DevTools MCP server, registered for every claude session on this box (user

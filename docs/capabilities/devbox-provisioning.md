@@ -7,15 +7,15 @@
 Two scripts clone the owner's laptop setup onto a machine — a remote cloud workspace or
 a fresh laptop — in one command. They install the toolchain:
 
-| Group  | Tools                                                                |
-|--------|----------------------------------------------------------------------|
-| brew   | Homebrew (`setup-mac.sh` only, first)                                |
-| shell  | zsh, oh-my-zsh, wget, curl, build tools                              |
-| node   | nvm, node, npm, bun, yarn, pnpm                                      |
-| python | uv, python3 (+ pip), the-loop (CLI), poetry                          |
-| system | go, gh, podman, shellcheck, tmux, ttyd                               |
-| agents | claude, the-loop (claude plugin), chrome-devtools-mcp, codex, cursor |
-| editor | vscode                                                               |
+| Group  | Tools                                                                                                             |
+|--------|-------------------------------------------------------------------------------------------------------------------|
+| brew   | Homebrew (`setup-mac.sh` only, first)                                                                             |
+| shell  | zsh, oh-my-zsh, wget, curl, build tools                                                                           |
+| node   | nvm, node, npm, bun, yarn, pnpm                                                                                   |
+| python | uv, python3 (+ pip), the-loop (CLI), poetry                                                                       |
+| system | go, gh, podman, shellcheck, tmux, ttyd                                                                            |
+| agents | claude, the-loop (claude plugin), claude plugins (caveman, ponytail), chrome-devtools-mcp, archify, codex, cursor |
+| editor | vscode                                                                                                            |
 
 and then configure the box: `~/.vimrc`, `~/.zshrc` with a managed PATH/env block, zsh as
 the login shell, `/workspace` with the `<host>/<org>/<repo>` clone layout (`clone_repo`),
@@ -46,6 +46,16 @@ pre-approves are actually there. It counts as installed only at the pinned versi
 a registration at another version is replaced. It drives a Chrome that is already
 installed; no script installs Chrome.
 
+claude-plugins and archify are optional and install for the user, so every claude
+session on the box loads them. claude-plugins installs each plugin in `CLAUDE_PLUGINS`
+(`<plugin>@<marketplace>=<GitHub owner/repo>`; today caveman and ponytail) with `claude
+plugin install --scope user`, adding its marketplace first, and leaves an installed one
+alone. archify is an Agent Skill rather than a plugin: the vendor's `skills` CLI, pinned
+as `SKILLS_CLI_VERSION`, copies its `archify` and `archify-pr` skills into
+`${CLAUDE_CONFIG_DIR:-~/.claude}/skills` (`--agent claude-code --global --copy`). Neither
+the plugins nor the archify skills are pinned: each installs its source's current
+release.
+
 They share a user interface, a tool registry (`TOOLS`, in the same order, except that
 `setup-mac.sh` puts `homebrew` first), the same
 `main`, the same `~/.zshrc` markers and a summary table; they differ only in where a tool
@@ -73,8 +83,8 @@ is the one introduced in issue-2.
 - WHEN invoked with an unrecognised flag or `--only` value THEN the system SHALL print
   usage to stderr and exit `2` without installing anything.
 - WHEN a required tool is missing after its installer reported success THEN the system
-  SHALL exit non-zero naming that tool. yarn, pnpm, the-loop plugin,
-  chrome-devtools-mcp, codex, cursor and vscode are optional: a failure is reported in the summary and the run continues.
+  SHALL exit non-zero naming that tool. yarn, pnpm, the-loop plugin, claude-plugins,
+  chrome-devtools-mcp, archify, codex, cursor and vscode are optional: a failure is reported in the summary and the run continues.
 - WHEN nothing was installed THEN the system SHALL say the box is already provisioned
   rather than asking the operator to open a new shell.
 - The system SHALL write `~/.vimrc`, create `~/.zshrc` if absent, and keep every PATH/env
@@ -154,6 +164,7 @@ manifest, the latest the-loop is installed.
 | `TTYD_VERSION`                | `1.7.7`       | GitHub release binary                                            |
 | `VSCODE_VERSION`              | `1.150.0`     | Microsoft `.deb` (`update.code.visualstudio.com`), Debian only   |
 | `CHROME_DEVTOOLS_MCP_VERSION` | `1.16.0`      | npm package `npx` runs; every script                             |
+| `SKILLS_CLI_VERSION`          | `1.10.1`      | the `skills` CLI that installs archify; every script             |
 | `PYTHON_VERSION`              | `3.13`        | uv fallback only; pinned minor, patch floats                     |
 | node                          | —             | deliberately unpinned (`nvm install --lts`)                      |
 
@@ -190,3 +201,4 @@ Pointers, not copies:
 | —         | Claude Code's temp dir moves to `~/.cache/claude-tmp` via `~/.claude/settings.json`: its scratchpads had filled the per-user quota on systemd's tmpfs `/tmp`, failing every later write (the-loop's comment delivery included) with EDQUOT                                                                                                              | —                                                                                          |
 | —         | Added tmux (required: the-loop's poller exits without it, and it had been missing since the gist merge), VS Code (optional) to every script, and Homebrew as `setup-mac.sh`'s first, explicit tool                                                                                                                                                      | —                                                                                          |
 | —         | Added chrome-devtools-mcp (optional): the Chrome DevTools MCP server, registered at user scope at a pinned version, in every script                                                                                                                                                                                                                     | —                                                                                          |
+| —         | Added claude-plugins (caveman and ponytail, user scope) and archify (Agent Skill, user skills directory), both optional, in every script                                                                                                                                                                                                                | —                                                                                          |

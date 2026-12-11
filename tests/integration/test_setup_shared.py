@@ -22,6 +22,7 @@ from conftest import (
     BASH,
     CHROME_DEVTOOLS_MCP_VERSION,
     REPO_ROOT,
+    SKILLS_CLI_VERSION,
     THE_LOOP_VERSION,
     Sandbox,
 )
@@ -415,6 +416,70 @@ def test_full_run_seeds_claude_trust_and_upgrades_the_agents(
     assert settings["skipDangerousModePermissionPrompt"] is True
     assert "update" in cursor_log.read_text().splitlines()
     assert "keepalive" not in result.stdout + result.stderr
+
+
+@by_script
+def test_claude_plugins_are_installed_at_user_scope(
+    sandbox: Sandbox, script: Path
+) -> None:
+    """
+    Scenario: Third-party plugins are installed for every claude session
+        Given a box with claude where caveman is installed and ponytail is not
+        When the script is run with --only claude-plugins
+        Then only ponytail is installed, from its marketplace, at user scope
+    """
+    registry = sandbox.home / ".claude" / "plugins" / "installed_plugins.json"
+    registry.parent.mkdir(parents=True)
+    registry.write_text('{"plugins": {"caveman@caveman": []}}\n')
+    installed = sandbox.root / "installed.json"
+    installed.write_text(
+        '{"plugins": {"caveman@caveman": [], "ponytail@ponytail": []}}\n'
+    )
+    log = sandbox.root / "claude.log"
+    sandbox.script_stub(
+        "claude",
+        "#!/bin/sh\n"
+        f'printf "%s\\n" "$*" >> {log}\n'
+        f'if [ "$1 $2" = "plugin install" ]; then cat {installed} > {registry}; fi\n',
+    )
+    result = run(sandbox, script, "--only", "claude-plugins")
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().splitlines() == [
+        "plugin marketplace add DietrichGebert/ponytail",
+        "plugin install ponytail@ponytail --scope user",
+    ]
+    assert re.search(
+        r"^claude-plugins\s+caveman, ponytail\s+installed", result.stdout, re.MULTILINE
+    ), result.stdout
+
+
+@by_script
+def test_archify_skills_are_installed_for_the_user(
+    sandbox: Sandbox, script: Path
+) -> None:
+    """
+    Scenario: archify's skills go into Claude Code's user skills directory
+        Given a box with npx and no archify skills
+        When the script is run with --only archify
+        Then the pinned skills CLI copies archify and archify-pr globally, for claude-code
+    """
+    log = sandbox.root / "npx.log"
+    skills = sandbox.home / ".claude" / "skills"
+    sandbox.script_stub(
+        "npx",
+        "#!/bin/sh\n"
+        f'printf "%s\\n" "$*" >> {log}\n'
+        f"mkdir -p {skills}/archify {skills}/archify-pr\n"
+        f"touch {skills}/archify/SKILL.md {skills}/archify-pr/SKILL.md\n",
+    )
+    result = run(sandbox, script, "--only", "archify")
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().splitlines() == [
+        (
+            f"-y skills@{SKILLS_CLI_VERSION} add https://archify.si --skill archify "
+            "--skill archify-pr --agent claude-code --global --copy --yes"
+        )
+    ]
 
 
 @by_script
